@@ -64,14 +64,14 @@
     display: flex;
     flex-direction: column;
     border-right: 1px solid var(--glass-border);
-    padding: 14px 10px;
-    gap: 12px;
+    padding: var(--space-3) var(--space-2);
+    gap: var(--space-3);
   }
 
   .sidebar.compact {
-    width: 58px;
+    width: 56px;
     align-items: center;
-    padding: 14px 8px;
+    padding: var(--space-3) var(--space-2);
   }
 
   .nav-list {
@@ -92,7 +92,7 @@
     border: 1px solid transparent;
     background: transparent;
     color: var(--muted);
-    font-size: 13.5px;
+    font-size: var(--text-base);
     font-weight: 500;
     cursor: pointer;
     text-align: left;
@@ -128,13 +128,13 @@
   }
 
   .count {
-    font-size: 11.5px;
+    font-size: var(--text-xs);
     font-weight: 600;
     color: var(--muted);
     background: var(--surface-alt);
     border: 1px solid var(--line-subtle);
     padding: 1px 6px;
-    border-radius: 999px;
+    border-radius: var(--radius-pill);
   }
 
   .nav-item.active .count {
@@ -145,7 +145,7 @@
 
   .footer {
     margin-top: auto;
-    padding: 10px 8px 2px;
+    padding: 10px var(--space-2) 2px;
     border-top: 1px solid var(--line-subtle);
     display: flex;
     align-items: center;
@@ -154,7 +154,7 @@
   }
 
   .local-pill {
-    font-size: 11.5px;
+    font-size: var(--text-xs);
     font-weight: 500;
   }
 </style>

@@ -120,10 +120,10 @@
   }
 
   .tb-title {
-    font-size: 12.5px;
+    font-size: var(--text-sm);
     font-weight: 600;
     color: var(--text);
-    opacity: 0.82;
+    opacity: 0.86;
     letter-spacing: -0.01em;
     white-space: nowrap;
   }

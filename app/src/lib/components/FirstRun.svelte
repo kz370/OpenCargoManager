@@ -191,19 +191,19 @@
     display: flex;
     flex-direction: column;
     gap: 2px;
-    padding: 10px 12px;
+    padding: 10px var(--space-3);
     background: var(--surface-alt);
     border: 1px solid var(--line-subtle);
-    border-radius: 4px;
-    font-size: 13px;
+    border-radius: var(--radius-sm);
+    font-size: var(--text-base);
   }
 
   .roots-box {
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: var(--space-2);
     border-top: 1px solid var(--line-subtle);
-    padding-top: 16px;
+    padding-top: var(--space-4);
   }
 
   .roots-header {
@@ -213,7 +213,7 @@
   }
 
   .label {
-    font-size: 12px;
+    font-size: var(--text-sm);
     font-weight: 600;
     text-transform: uppercase;
     letter-spacing: 0.04em;
@@ -223,7 +223,7 @@
   .manual-row {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: var(--space-2);
   }
 
   .manual-row .input {
@@ -231,12 +231,12 @@
   }
 
   .empty-roots {
-    font-size: 13px;
-    padding: 12px;
+    font-size: var(--text-base);
+    padding: var(--space-3);
     text-align: center;
     background: var(--surface-alt);
     border: 1px dashed var(--line);
-    border-radius: 4px;
+    border-radius: var(--radius-sm);
   }
 
   .root-list {
@@ -245,26 +245,26 @@
     margin: 0;
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    gap: var(--space-1);
   }
 
   .root-item {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 8px;
+    gap: var(--space-2);
     padding: 6px 10px;
     border: 1px solid var(--line-subtle);
-    border-radius: 4px;
+    border-radius: var(--radius-sm);
     background: var(--surface-alt);
   }
 
   .error {
-    font-size: 12px;
+    font-size: var(--text-sm);
     color: var(--danger);
     background: var(--danger-soft);
     padding: 6px 10px;
-    border-radius: 4px;
+    border-radius: var(--radius-sm);
   }
 
   .actions {

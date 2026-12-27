@@ -127,12 +127,18 @@
   }
 </script>
 
-<div class="settings-view">
-  <h1>Settings</h1>
+<div class="page-scroll">
+  <div class="page-stack page-narrow">
+    <div class="page-header card">
+      <div class="page-header-main">
+        <h1 class="page-title">Settings</h1>
+        <p class="page-sub">Configure scan roots, exclusions, editors, theme, and background behavior.</p>
+      </div>
+    </div>
 
-  {#if error}
-    <div class="error">{error}</div>
-  {/if}
+    {#if error}
+      <div class="error" role="alert">{error}</div>
+    {/if}
 
   <section class="card section">
     <div class="section-head">
@@ -421,87 +427,84 @@
       </div>
     </div>
   </section>
+  </div>
 </div>
 
 <style>
-  .settings-view {
-    padding: 20px;
-    overflow-y: auto;
-    height: 100%;
-    display: flex;
-    flex-direction: column;
-    gap: 16px;
-    max-width: 820px;
-  }
-
-  h1 {
-    margin: 0;
-    font-size: 20px;
-    font-weight: 600;
-  }
-
   h2 {
     margin: 0;
-    font-size: 16px;
+    font-size: var(--text-md);
     font-weight: 600;
   }
 
   .section {
-    padding: 16px 20px;
+    padding: var(--space-4) var(--space-5);
     display: flex;
     flex-direction: column;
-    gap: 12px;
+    gap: var(--space-3);
   }
 
   .section-head {
     display: flex;
     align-items: flex-start;
     justify-content: space-between;
-    gap: 16px;
+    gap: var(--space-4);
     flex-wrap: wrap;
+  }
+
+  .section-head > div:first-child {
+    flex: 1;
+    min-width: 220px;
   }
 
   .section-head p {
     margin: 2px 0 0;
-    font-size: 13px;
+    font-size: var(--text-base);
   }
 
   .section-head code {
     font-family: var(--font-mono);
-    font-size: 12px;
+    font-size: var(--text-sm);
     background: var(--surface-alt);
-    padding: 0 4px;
-    border-radius: 3px;
+    padding: 0 var(--space-1);
+    border-radius: var(--radius-xs);
   }
 
   .add-row {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: var(--space-2);
   }
 
   .editor-add-grid {
     display: grid;
     grid-template-columns: 140px 1fr 140px auto;
-    gap: 8px;
+    gap: var(--space-2);
     align-items: center;
+  }
+
+  @media (max-width: 780px) {
+    .editor-add-grid {
+      grid-template-columns: 1fr 1fr;
+    }
   }
 
   .add-row .input {
     flex: 1;
+    min-width: 0;
   }
 
   .item-list {
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    gap: var(--space-1);
   }
 
   .item-row {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 10px;
+    gap: var(--space-2);
     padding: 6px 10px;
     border-radius: var(--radius-sm);
     border: 1px solid var(--line-subtle);
@@ -511,7 +514,7 @@
   .root-label {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: var(--space-2);
     cursor: pointer;
     min-width: 0;
     word-break: break-all;
@@ -520,40 +523,36 @@
   .root-actions {
     display: flex;
     align-items: center;
-    gap: 4px;
+    gap: var(--space-1);
     flex-shrink: 0;
   }
 
   .toggle-label {
     display: inline-flex;
     align-items: center;
-    gap: 8px;
+    gap: var(--space-2);
     cursor: pointer;
-    font-size: 13px;
+    font-size: var(--text-base);
     font-weight: 500;
     white-space: nowrap;
   }
 
   .empty-line {
-    font-size: 13px;
+    font-size: var(--text-base);
   }
 
   .env-grid {
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: var(--space-2);
     word-break: break-all;
   }
 
-  .small {
-    font-size: 12px;
-  }
-
   .error {
-    font-size: 13px;
+    font-size: var(--text-base);
     color: var(--danger);
     background: var(--danger-soft);
-    padding: 8px 12px;
-    border-radius: 4px;
+    padding: var(--space-2) var(--space-3);
+    border-radius: var(--radius-sm);
   }
 </style>

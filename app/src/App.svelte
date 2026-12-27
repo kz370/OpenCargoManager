@@ -21,7 +21,7 @@
     ToolchainInfo,
   } from './lib/types';
   import { api } from './lib/api';
-  import { formatBytes, formatRelativeTime } from './lib/format';
+  import { formatBytes, formatRelativeTime, formatScanPhase, truncatePathMiddle } from './lib/format';
   import Sidebar from './lib/components/Sidebar.svelte';
   import OverviewView from './lib/components/OverviewView.svelte';
   import ProjectsView from './lib/components/ProjectsView.svelte';
@@ -40,6 +40,29 @@
   let loading = $state(true);
   let fatalError = $state<string | null>(null);
   let banner = $state<{ tone: 'info' | 'error'; text: string } | null>(null);
+  let bannerTimer: ReturnType<typeof setTimeout> | null = null;
+
+  function setBanner(next: { tone: 'info' | 'error'; text: string } | null) {
+    if (bannerTimer) {
+      clearTimeout(bannerTimer);
+      bannerTimer = null;
+    }
+    banner = next;
+    if (next && next.tone === 'info') {
+      bannerTimer = setTimeout(() => {
+        banner = null;
+        bannerTimer = null;
+      }, 6000);
+    }
+  }
+
+  // Preserved Projects view UI state across tab switches
+  let projectsQuery = $state('');
+  let projectsSafetyFilter = $state<'all' | 'safe' | 'slowRebuild' | 'needsInternet' | 'keep'>('all');
+  let projectsTypeFilter = $state<'all' | 'tauri' | 'workspace' | 'orphan'>('all');
+  let projectsSortBy = $state<'size' | 'name' | 'modified' | 'safety'>('size');
+  let projectsSortDesc = $state(true);
+  let projectsScrollTop = $state(0);
 
   const validTabs: NavTab[] = ['overview', 'projects', 'cache', 'rules', 'tools', 'history', 'settings'];
   function loadSavedTab(): NavTab {
@@ -311,11 +334,11 @@
             selectedItemIds = nextSel;
           }
           if (ev.cancelled) {
-            banner = { tone: 'info', text: 'Scan cancelled — existing rows kept.' };
+            setBanner({ tone: 'info', text: 'Scan cancelled — existing rows kept.' });
           } else if (ev.warnings.length > 0) {
-            banner = { tone: 'info', text: ev.warnings[0] };
+            setBanner({ tone: 'info', text: ev.warnings[0] });
           } else {
-            banner = null;
+            setBanner(null);
           }
         }),
         api.onCleanItem((entry) => {
@@ -336,10 +359,10 @@
         api.onAutoDone(async (res) => {
           await refreshData();
           if (res.summary) {
-            banner = {
+            setBanner({
               tone: 'info',
               text: `Auto clean ran: ${res.summary.deletedCount} item(s), ${formatBytes(res.summary.freedBytes)} freed.`,
-            };
+            });
           }
         }),
       ]);
@@ -369,13 +392,14 @@
     window.removeEventListener('keydown', handleKeydown);
     window.removeEventListener('contextmenu', handleContextMenu);
     if (refreshTimer) clearTimeout(refreshTimer);
+    if (bannerTimer) clearTimeout(bannerTimer);
     if (scanFlushFrame !== null) cancelAnimationFrame(scanFlushFrame);
     for (const u of unlisteners) u();
   });
 
   async function startScan(full = false) {
     if (scanning) return;
-    banner = null;
+    setBanner(null);
     scanning = true;
     // Keep existing projects, selection, sort, filter, scroll, and open detail panel!
     scanProgress = {
@@ -389,7 +413,7 @@
     } catch (err) {
       scanning = false;
       scanProgress = null;
-      banner = { tone: 'error', text: String(err) };
+      setBanner({ tone: 'error', text: String(err) });
     }
   }
 
@@ -415,13 +439,13 @@
       await addRoot(picked);
       await scanSingleRoot(picked);
     } catch (err) {
-      banner = { tone: 'error', text: String(err) };
+      setBanner({ tone: 'error', text: String(err) });
     }
   }
 
   async function scanSingleRoot(path: string) {
     if (scanning) return;
-    banner = null;
+    setBanner(null);
     scanning = true;
     scanProgress = {
       phase: 'adding',
@@ -434,7 +458,7 @@
     } catch (err) {
       scanning = false;
       scanProgress = null;
-      banner = { tone: 'error', text: String(err) };
+      setBanner({ tone: 'error', text: String(err) });
     }
   }
 
@@ -485,7 +509,7 @@
       await api.setStartWithWindows(enabled);
       settings = { ...settings, startWithWindows: enabled };
     } catch (err) {
-      banner = { tone: 'error', text: String(err) };
+      setBanner({ tone: 'error', text: String(err) });
     }
   }
 
@@ -516,7 +540,7 @@
         scheduleRefreshData(250);
       }
     } catch (err) {
-      banner = { tone: 'error', text: String(err) };
+      setBanner({ tone: 'error', text: String(err) });
     }
   }
 
@@ -524,7 +548,7 @@
     try {
       editors = await api.saveEditors(next);
     } catch (err) {
-      banner = { tone: 'error', text: String(err) };
+      setBanner({ tone: 'error', text: String(err) });
     }
   }
 
@@ -532,7 +556,7 @@
     try {
       editors = await api.listEditors();
     } catch (err) {
-      banner = { tone: 'error', text: String(err) };
+      setBanner({ tone: 'error', text: String(err) });
     }
   }
 
@@ -540,7 +564,7 @@
     try {
       await api.openFolder(path);
     } catch (err) {
-      banner = { tone: 'error', text: String(err) };
+      setBanner({ tone: 'error', text: String(err) });
     }
   }
 
@@ -548,7 +572,7 @@
     try {
       await api.openInTerminal(path);
     } catch (err) {
-      banner = { tone: 'error', text: String(err) };
+      setBanner({ tone: 'error', text: String(err) });
     }
   }
 
@@ -556,7 +580,7 @@
     try {
       await api.openInEditor(editorId, path);
     } catch (err) {
-      banner = { tone: 'error', text: String(err) };
+      setBanner({ tone: 'error', text: String(err) });
     }
   }
 
@@ -604,7 +628,7 @@
       if (i.safety === 'safe' && !i.inUse) next.add(i.id);
     }
     if (next.size === 0) {
-      banner = { tone: 'info', text: 'No Safe items available to clean.' };
+      setBanner({ tone: 'info', text: 'No Safe items available to clean.' });
       return;
     }
     selectedItemIds = next;
@@ -613,7 +637,7 @@
 
   async function openPreview() {
     if (selectedItemIds.size === 0) return;
-    banner = null;
+    setBanner(null);
     try {
       const plan = await api.buildPlan([...selectedItemIds]);
       cleanEntries = [];
@@ -621,7 +645,7 @@
       cleanRunning = false;
       activePlan = plan;
     } catch (err) {
-      banner = { tone: 'error', text: String(err) };
+      setBanner({ tone: 'error', text: String(err) });
     }
   }
 
@@ -633,7 +657,7 @@
       await api.runPlan(planId);
     } catch (err) {
       cleanRunning = false;
-      banner = { tone: 'error', text: String(err) };
+      setBanner({ tone: 'error', text: String(err) });
     }
   }
 
@@ -655,7 +679,36 @@
   <TitleBar />
   <div class="window-body">
 {#if loading}
-  <div class="center-screen muted">Loading OpenCargoManager…</div>
+  <div class="shell skeleton-shell" role="status" aria-label="Loading OpenCargoManager">
+    <aside class="sk-sidebar glass-chrome">
+      <div class="skeleton sk-nav"></div>
+      <div class="skeleton sk-nav"></div>
+      <div class="skeleton sk-nav"></div>
+      <div class="skeleton sk-nav"></div>
+      <div class="skeleton sk-nav"></div>
+    </aside>
+    <div class="main-col">
+      <div class="topbar glass-chrome">
+        <div class="skeleton sk-line" style="width: 220px;"></div>
+        <div class="topbar-right">
+          <div class="skeleton sk-btn"></div>
+          <div class="skeleton sk-btn"></div>
+        </div>
+      </div>
+      <div class="page-scroll">
+        <div class="page-stack">
+          <div class="card sk-hero">
+            <div class="skeleton sk-title"></div>
+            <div class="skeleton sk-bar"></div>
+          </div>
+          <div class="sk-grid">
+            <div class="card sk-card"></div>
+            <div class="card sk-card"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
 {:else if fatalError}
   <div class="center-screen">
     <div class="card err-card">
@@ -683,12 +736,27 @@
       <header class="topbar glass-chrome">
         <div class="topbar-left">
           {#if scanning && scanProgress}
-            <span class="scan-status">
+            <span class="scan-status" title={scanProgress.currentPath || undefined}>
               <span class="pulse" aria-hidden="true"></span>
-              Scanning ({scanProgress.phase}): {scanProgress.scannedDirs} dirs, {scanProgress.foundProjects} projects
+              <span class="scan-text">
+                {formatScanPhase(scanProgress.phase)} · {scanProgress.foundProjects} projects
+                {#if scanProgress.currentPath}
+                  <span class="scan-path mono muted">{truncatePathMiddle(scanProgress.currentPath, windowWidth < 860 ? 26 : 42)}</span>
+                {/if}
+              </span>
             </span>
           {:else if banner}
-            <span class="banner banner-{banner.tone}">{banner.text}</span>
+            <div class={['banner', `banner-${banner.tone}`]} role={banner.tone === 'error' ? 'alert' : 'status'}>
+              <span class="banner-text" title={banner.text}>{banner.text}</span>
+              <button
+                type="button"
+                class="banner-close"
+                aria-label="Dismiss message"
+                onclick={() => setBanner(null)}
+              >
+                <Icon name="x" size={12} />
+              </button>
+            </div>
           {:else}
             <span class="muted top-total num">
               {formatBytes(breakdown.totalBytes)} used by Rust
@@ -699,9 +767,9 @@
           {/if}
         </div>
         <div class="topbar-right">
-          <button type="button" class="btn btn-sm" onclick={addRootAndScan} disabled={scanning}>
+          <button type="button" class="btn btn-sm" onclick={addRootAndScan} disabled={scanning} title="Add folder to scan">
             <Icon name="folderPlus" size={14} />
-            <span>Add folder</span>
+            <span class="btn-label-hide-xs">Add folder</span>
           </button>
           {#if scanning}
             <button type="button" class="btn btn-sm" onclick={cancelScan}>
@@ -711,11 +779,11 @@
           {:else}
             <button type="button" class="btn btn-sm" onclick={() => startScan(false)} title="Incremental refresh (skips unchanged targets)">
               <Icon name="scan" size={14} />
-              <span>Refresh</span>
+              <span>Scan</span>
             </button>
             <button type="button" class="btn btn-ghost btn-sm" onclick={() => startScan(true)} title="Re-measure every project from disk">
               <Icon name="refreshAll" size={14} />
-              <span>Full rescan</span>
+              <span class="btn-label-hide-sm">Full rescan</span>
             </button>
           {/if}
         </div>
@@ -726,9 +794,6 @@
           <OverviewView
             {breakdown}
             {projects}
-            {scanning}
-            onScan={startScan}
-            onCancelScan={cancelScan}
             onAddFolder={addRootAndScan}
             onFreeSpace={selectSafeItemsAndPreview}
             onOpenProject={openProject}
@@ -743,6 +808,12 @@
               {selectedItemIds}
               {activeProjectId}
               {scanning}
+              bind:query={projectsQuery}
+              bind:safetyFilter={projectsSafetyFilter}
+              bind:typeFilter={projectsTypeFilter}
+              bind:sortBy={projectsSortBy}
+              bind:sortDesc={projectsSortDesc}
+              bind:scrollTop={projectsScrollTop}
               bind:searchInputEl
               onSelectProject={(p) => {
                 activeProjectId = p.id;
@@ -758,7 +829,7 @@
               onRescue={(p) => (rescueProject = p)}
               onManageEditors={() => (activeTab = 'settings')}
             />
-            {#if (!compact && detailOpen) || (compact && detailOpen && activeProject)}
+            {#if detailOpen && activeProject}
               <DetailPanel
                 project={activeProject}
                 projectSettings={activeProjectSettings}
@@ -767,7 +838,10 @@
                 onToggleItem={toggleItem}
                 onSaveProjectSettings={saveProjectSettings}
                 onRescue={(p) => (rescueProject = p)}
-                onClose={() => (detailOpen = false)}
+                onClose={() => {
+                  detailOpen = false;
+                  activeProjectId = null;
+                }}
               />
             {/if}
           </div>
@@ -836,9 +910,12 @@
   {#if activePlan}
     <PreviewDialog
       plan={activePlan}
+      {projects}
+      cargoHome={settings.cargoHome}
       running={cleanRunning}
       progressEntries={cleanEntries}
       summary={cleanSummary}
+      onRescueProject={(proj) => (rescueProject = proj)}
       onConfirm={confirmPlan}
       onClose={closePlanDialog}
     />
@@ -903,68 +980,112 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 12px;
-    padding: 0 20px;
+    gap: var(--space-3);
+    padding: 0 var(--space-5);
     border-bottom: 1px solid var(--glass-border);
   }
 
   .topbar-right {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: var(--space-2);
+    flex-shrink: 0;
   }
 
   .topbar-left {
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: var(--space-2);
     min-width: 0;
+    flex: 1;
     overflow: hidden;
   }
 
   .top-total {
-    font-size: 13px;
+    font-size: var(--text-base);
     font-weight: 500;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .last-scan {
     font-weight: 400;
-    opacity: 0.85;
   }
 
   .scan-status {
     display: inline-flex;
     align-items: center;
-    gap: 8px;
-    font-size: 13px;
+    gap: var(--space-2);
+    font-size: var(--text-base);
     font-weight: 500;
     color: var(--accent);
-    white-space: nowrap;
+    min-width: 0;
+    overflow: hidden;
+  }
+
+  .scan-text {
     overflow: hidden;
     text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .scan-path {
+    margin-left: var(--space-1);
+    font-size: var(--text-sm);
+    font-weight: 400;
   }
 
   .pulse {
     width: 8px;
     height: 8px;
-    border-radius: 50%;
+    border-radius: var(--radius-pill);
     background: var(--accent);
     box-shadow: 0 0 0 3px var(--accent-soft);
     flex-shrink: 0;
   }
 
   .banner {
-    font-size: 12.5px;
-    padding: 4px 10px;
-    border-radius: 999px;
-    white-space: nowrap;
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    max-width: 100%;
+    font-size: var(--text-sm);
+    padding: var(--space-1) var(--space-1) var(--space-1) var(--space-3);
+    border-radius: var(--radius-pill);
+    min-width: 0;
+  }
+
+  .banner-text {
     overflow: hidden;
     text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .banner-close {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    height: 22px;
+    flex-shrink: 0;
+    border: 0;
+    border-radius: var(--radius-pill);
+    background: transparent;
+    color: inherit;
+    cursor: pointer;
+    opacity: 0.78;
+    transition: opacity 120ms ease, background-color 120ms ease;
+  }
+
+  .banner-close:hover {
+    opacity: 1;
+    background: color-mix(in srgb, currentColor 12%, transparent);
   }
 
   .banner-info {
     background: var(--surface-alt);
-    color: var(--muted);
+    color: var(--text);
     border: 1px solid var(--line);
   }
 
@@ -993,17 +1114,94 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 12px;
-    padding: 0 20px;
+    gap: var(--space-3);
+    padding: 0 var(--space-5);
     border-top: 1px solid var(--glass-border);
   }
 
   .sel-info {
-    font-size: 13px;
+    font-size: var(--text-base);
   }
 
   .sel-actions {
     display: flex;
-    gap: 8px;
+    gap: var(--space-2);
+  }
+
+  /* First-load skeleton */
+  .skeleton-shell {
+    pointer-events: none;
+  }
+
+  .sk-sidebar {
+    width: 192px;
+    flex-shrink: 0;
+    padding: var(--space-4) var(--space-2);
+    border-right: 1px solid var(--glass-border);
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+  }
+
+  .sk-nav {
+    height: var(--control-h);
+    width: 100%;
+  }
+
+  .sk-line {
+    height: 16px;
+  }
+
+  .sk-btn {
+    height: var(--control-h-sm);
+    width: 84px;
+  }
+
+  .sk-hero {
+    padding: var(--space-6);
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+  }
+
+  .sk-title {
+    height: 36px;
+    width: 180px;
+  }
+
+  .sk-bar {
+    height: 14px;
+    width: 100%;
+    border-radius: var(--radius-pill);
+  }
+
+  .sk-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+    gap: var(--space-4);
+  }
+
+  .sk-card {
+    height: 220px;
+  }
+
+  @media (max-width: 820px) {
+    .topbar {
+      padding: 0 var(--space-3);
+    }
+
+    .btn-label-hide-sm {
+      display: none;
+    }
+
+    .scan-path {
+      display: none;
+    }
+  }
+
+  @media (max-width: 620px) {
+    .btn-label-hide-xs {
+      display: none;
+    }
   }
 </style>

@@ -57,9 +57,9 @@
     display: inline-flex;
     align-items: center;
     gap: 5px;
-    padding: 2px 8px;
-    border-radius: 999px;
-    font-size: 11.5px;
+    padding: 2px var(--space-2);
+    border-radius: var(--radius-pill);
+    font-size: var(--text-sm);
     font-weight: 500;
     line-height: 1.35;
     white-space: nowrap;

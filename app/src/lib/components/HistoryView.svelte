@@ -9,114 +9,89 @@
   const totalFreed = $derived(history.reduce((sum, h) => sum + h.freedBytes, 0));
 </script>
 
-<div class="history-view">
-  <div class="header card">
-    <div>
-      <h1>Cleanup history</h1>
-      <div class="muted sub">Recorded locally on this machine.</div>
+<div class="page-scroll">
+  <div class="page-stack">
+    <div class="page-header card">
+      <div class="page-header-main">
+        <h1 class="page-title">Cleanup history</h1>
+        <div class="page-sub">Recorded locally on this machine.</div>
+      </div>
+      <div class="page-total num total-accent">{formatBytes(totalFreed)} freed total</div>
     </div>
-    <div class="total num">{formatBytes(totalFreed)} freed total</div>
-  </div>
 
-  {#if history.length === 0}
-    <div class="card empty muted">No cleanups have been run yet.</div>
-  {:else}
-    <div class="list">
-      {#each history as rec (rec.id)}
-        <div class="card rec-card">
-          <button
-            type="button"
-            class="rec-header"
-            onclick={() => (expandedId = expandedId === rec.id ? null : rec.id)}
-          >
-            <div class="rec-meta">
-              <span class="chev" aria-hidden="true">
-                <Icon name={expandedId === rec.id ? 'chevronDown' : 'chevronRight'} size={14} />
-              </span>
-              <span class="rec-date">{formatTimestamp(rec.startedAt)}</span>
-              <span class={['mode-tag', rec.source === 'automatic' && 'auto-tag']}>
-                {rec.source === 'automatic' ? 'Automatic' : 'Manual'}
-              </span>
-              <span class="mode-tag">
-                {rec.deleteMode === 'permanent' ? 'Permanent' : 'Recycle Bin'}
-              </span>
-              <span class="muted small">{rec.entries.length} item(s)</span>
-            </div>
-            <span class="num rec-freed">
-              {#if rec.deleteMode === 'recycleBin' && rec.freedBytes === 0}
-                Moved to bin
-              {:else}
-                {formatBytes(rec.freedBytes)}
-              {/if}
-            </span>
-          </button>
-
-          {#if expandedId === rec.id}
-            <div class="entries">
-              {#each rec.entries as entry, i (entry.path + i)}
-                <div class="entry-row">
-                  <span class="status status-{entry.status}">{entry.status}</span>
-                  <div class="entry-main">
-                    <div class="mono entry-path">{entry.path}</div>
-                    {#if entry.message}
-                      <div class="muted small">{entry.message}</div>
-                    {/if}
-                  </div>
-                  <span class="num small">{formatBytes(entry.bytes)}</span>
-                </div>
-              {/each}
-            </div>
-          {/if}
+    {#if history.length === 0}
+      <div class="card empty-state">
+        <div class="empty-state-icon" aria-hidden="true">
+          <Icon name="history" size={20} />
         </div>
-      {/each}
-    </div>
-  {/if}
+        <h3 class="empty-state-title">No cleanups yet</h3>
+        <p class="empty-state-text">Completed manual and automatic cleanups will appear here with exact sizes and outcomes.</p>
+      </div>
+    {:else}
+      <div class="list">
+        {#each history as rec (rec.id)}
+          <div class="card rec-card">
+            <button
+              type="button"
+              class="rec-header"
+              aria-expanded={expandedId === rec.id}
+              onclick={() => (expandedId = expandedId === rec.id ? null : rec.id)}
+            >
+              <div class="rec-meta">
+                <span class="chev" aria-hidden="true">
+                  <Icon name={expandedId === rec.id ? 'chevronDown' : 'chevronRight'} size={14} />
+                </span>
+                <span class="rec-date">{formatTimestamp(rec.startedAt)}</span>
+                <span class={['tag', rec.source === 'automatic' && 'tag-accent']}>
+                  {rec.source === 'automatic' ? 'Automatic' : 'Manual'}
+                </span>
+                <span class="tag">
+                  {rec.deleteMode === 'permanent' ? 'Permanent' : 'Recycle Bin'}
+                </span>
+                <span class="muted small">{rec.entries.length} item(s)</span>
+              </div>
+              <span class="num rec-freed">
+                {#if rec.deleteMode === 'recycleBin' && rec.freedBytes === 0}
+                  Moved to bin
+                {:else}
+                  {formatBytes(rec.freedBytes)}
+                {/if}
+              </span>
+            </button>
+
+            {#if expandedId === rec.id}
+              <div class="entries">
+                {#each rec.entries as entry, i (entry.path + i)}
+                  <div class="entry-row">
+                    <span class="status status-{entry.status}">{entry.status}</span>
+                    <div class="entry-main">
+                      <div class="mono entry-path">{entry.path}</div>
+                      {#if entry.message}
+                        <div class="muted small">{entry.message}</div>
+                      {/if}
+                    </div>
+                    <span class="num small">{formatBytes(entry.bytes)}</span>
+                  </div>
+                {/each}
+              </div>
+            {/if}
+          </div>
+        {/each}
+      </div>
+    {/if}
+  </div>
 </div>
 
 <style>
-  .history-view {
-    padding: 20px;
-    overflow-y: auto;
-    height: 100%;
-    display: flex;
-    flex-direction: column;
-    gap: 16px;
-  }
-
-  .header {
-    padding: 16px 20px;
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    gap: 12px;
-    flex-wrap: wrap;
-  }
-
-  h1 {
-    margin: 0;
-    font-size: 20px;
-    font-weight: 600;
-  }
-
-  .sub {
-    font-size: 13px;
-  }
-
-  .total {
-    font-size: 16px;
-    font-weight: 600;
+  .total-accent {
     color: var(--accent);
-  }
-
-  .empty {
-    padding: 36px;
-    text-align: center;
+    font-size: var(--text-md);
   }
 
   .list {
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: var(--space-2);
   }
 
   .rec-card {
@@ -127,11 +102,11 @@
     width: 100%;
     border: 0;
     background: transparent;
-    padding: 12px 16px;
+    padding: var(--space-3) var(--space-4);
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 12px;
+    gap: var(--space-3);
     cursor: pointer;
     text-align: left;
   }
@@ -143,8 +118,9 @@
   .rec-meta {
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: var(--space-2);
     flex-wrap: wrap;
+    min-width: 0;
   }
 
   .chev {
@@ -157,24 +133,9 @@
     font-weight: 500;
   }
 
-  .mode-tag {
-    font-size: 11px;
-    padding: 1px 6px;
-    border-radius: 999px;
-    border: 1px solid var(--line);
-    color: var(--muted);
-    background: var(--surface-alt);
-  }
-
-  .auto-tag {
-    color: var(--accent);
-    background: var(--accent-soft);
-    border-color: color-mix(in srgb, var(--accent) 26%, transparent);
-    font-weight: 500;
-  }
-
   .rec-freed {
     font-weight: 600;
+    flex-shrink: 0;
   }
 
   .entries {
@@ -185,8 +146,8 @@
   .entry-row {
     display: flex;
     align-items: flex-start;
-    gap: 10px;
-    padding: 8px 16px;
+    gap: var(--space-2);
+    padding: var(--space-2) var(--space-4);
     border-bottom: 1px solid var(--line-subtle);
   }
 
@@ -204,7 +165,7 @@
   }
 
   .status {
-    font-size: 11px;
+    font-size: var(--text-xs);
     font-weight: 600;
     text-transform: uppercase;
     min-width: 58px;
@@ -220,9 +181,5 @@
 
   .status-failed {
     color: var(--danger);
-  }
-
-  .small {
-    font-size: 12px;
   }
 </style>

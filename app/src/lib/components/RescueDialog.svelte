@@ -2,6 +2,7 @@
   import type { ProjectRecord, RescueResult } from '../types';
   import { api } from '../api';
   import { formatBytes } from '../format';
+  import { focusTrap } from '../focusTrap';
   import Icon from './Icon.svelte';
 
   let {
@@ -37,11 +38,18 @@
 </script>
 
 <div class="backdrop" role="presentation">
-  <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="rescue-title">
+  <div
+    class="dialog"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="rescue-title"
+    tabindex="-1"
+    {@attach focusTrap}
+  >
     <div class="dialog-header">
       <div>
-        <h2 id="rescue-title" class="dialog-title">Rescue artifacts</h2>
-        <p class="dialog-sub muted">Copy built installers and executables out of <strong>{project.name}</strong> before cleaning.</p>
+        <h2 id="rescue-title" class="page-title">Rescue artifacts</h2>
+        <p class="page-sub">Copy built installers and executables out of <strong>{project.name}</strong> before cleaning.</p>
       </div>
       <button type="button" class="btn btn-ghost btn-sm btn-icon-only" onclick={onClose} aria-label="Close dialog">
         <Icon name="x" size={14} />
@@ -54,7 +62,7 @@
           <div class="art-row">
             <div class="art-info">
               <div class="art-name mono">{art.name}</div>
-              <div class="muted mono art-path">{art.path}</div>
+              <div class="muted mono tiny art-path" title={art.path}>{art.path}</div>
             </div>
             <span class="num">{formatBytes(art.bytes)}</span>
           </div>
@@ -75,11 +83,11 @@
       </div>
 
       {#if error}
-        <div class="msg msg-error">{error}</div>
+        <div class="msg msg-error" role="alert">{error}</div>
       {/if}
 
       {#if result}
-        <div class="msg msg-ok">
+        <div class="msg msg-ok" role="status">
           Copied {result.copied.length} file(s) ({formatBytes(result.totalBytes)}).
           {#if result.skipped.length > 0}
             Skipped {result.skipped.length}: {result.skipped.join('; ')}
@@ -89,7 +97,7 @@
     </div>
 
     <div class="footer">
-      <button type="button" class="btn" onclick={onClose}>
+      <button type="button" class="btn" data-focus-initial onclick={onClose}>
         <Icon name={result ? 'check' : 'x'} size={14} />
         <span>{result ? 'Done' : 'Cancel'}</span>
       </button>
@@ -113,8 +121,8 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    z-index: 100;
-    padding: 20px;
+    z-index: 120;
+    padding: var(--space-5);
   }
 
   .dialog {
@@ -130,26 +138,16 @@
     display: flex;
     justify-content: space-between;
     align-items: flex-start;
-    padding: 16px 20px;
+    gap: var(--space-3);
+    padding: var(--space-4) var(--space-5);
     border-bottom: 1px solid var(--line);
   }
 
-  .dialog-title {
-    margin: 0;
-    font-size: 20px;
-    font-weight: 600;
-  }
-
-  .dialog-sub {
-    margin: 4px 0 0;
-    font-size: 13px;
-  }
-
   .body {
-    padding: 16px 20px;
+    padding: var(--space-4) var(--space-5);
     display: flex;
     flex-direction: column;
-    gap: 12px;
+    gap: var(--space-3);
   }
 
   .artifact-list {
@@ -163,10 +161,10 @@
   .art-row {
     display: flex;
     justify-content: space-between;
-    gap: 12px;
-    padding: 8px 10px;
+    gap: var(--space-3);
+    padding: var(--space-2) var(--space-3);
     border: 1px solid var(--line-subtle);
-    border-radius: 4px;
+    border-radius: var(--radius-sm);
     background: var(--surface-alt);
   }
 
@@ -179,24 +177,24 @@
   }
 
   .art-path {
-    font-size: 11px;
     word-break: break-all;
   }
 
   .dest-row {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: var(--space-2);
   }
 
   .dest-input {
     flex: 1;
+    min-width: 0;
   }
 
   .msg {
-    font-size: 12px;
-    padding: 8px 10px;
-    border-radius: 4px;
+    font-size: var(--text-sm);
+    padding: var(--space-2) var(--space-3);
+    border-radius: var(--radius-sm);
   }
 
   .msg-error {
@@ -212,8 +210,8 @@
   .footer {
     display: flex;
     justify-content: flex-end;
-    gap: 8px;
-    padding: 12px 20px;
+    gap: var(--space-2);
+    padding: var(--space-3) var(--space-5);
     border-top: 1px solid var(--line);
     background: var(--surface-alt);
   }

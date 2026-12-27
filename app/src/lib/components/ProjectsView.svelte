@@ -4,6 +4,7 @@
   import { formatBytes, formatRelativeTime, projectOpenRoot } from '../format';
   import SafetyBadge from './SafetyBadge.svelte';
   import Icon from './Icon.svelte';
+  import Checkbox from './Checkbox.svelte';
 
   type ProjectTab = 'all' | 'inUse' | 'clean' | 'hidden' | 'excluded';
 
@@ -24,6 +25,12 @@
     onQuickCleanIncremental,
     onRescue,
     onManageEditors,
+    query = $bindable(''),
+    safetyFilter = $bindable('all'),
+    typeFilter = $bindable('all'),
+    sortBy = $bindable('size'),
+    sortDesc = $bindable(true),
+    scrollTop = $bindable(0),
     searchInputEl = $bindable(null),
   }: {
     projects: ProjectRecord[];
@@ -43,6 +50,12 @@
     onRescue?: (project: ProjectRecord) => void;
     onManageEditors?: () => void;
     onToggleItem?: (item: Item) => void;
+    query?: string;
+    safetyFilter?: 'all' | Safety;
+    typeFilter?: 'all' | 'tauri' | 'workspace' | 'orphan';
+    sortBy?: 'size' | 'name' | 'modified' | 'safety';
+    sortDesc?: boolean;
+    scrollTop?: number;
     searchInputEl?: HTMLInputElement | null;
   } = $props();
 
@@ -66,15 +79,20 @@
       // Ignore storage errors
     }
   });
-  let query = $state('');
-  let safetyFilter = $state<'all' | Safety>('all');
-  let typeFilter = $state<'all' | 'tauri' | 'workspace' | 'orphan'>('all');
-  let sortBy = $state<'size' | 'name' | 'modified' | 'safety'>('size');
-  let sortDesc = $state(true);
-
+  let tableWrapEl = $state<HTMLDivElement | null>(null);
   let selectedProjectIds = $state<Set<number>>(new Set());
   let anchorProjectId = $state<number | null>(null);
   let ctxMenu = $state<{ proj: ProjectRecord; x: number; y: number; multi: boolean } | null>(null);
+
+  const hasActiveFilters = $derived(
+    query.trim().length > 0 || safetyFilter !== 'all' || typeFilter !== 'all'
+  );
+
+  function clearFilters() {
+    query = '';
+    safetyFilter = 'all';
+    typeFilter = 'all';
+  }
 
   function toggleSelectAllVisible() {
     const next = new Set(selectedProjectIds);
@@ -387,6 +405,9 @@
   }
 
   onMount(() => {
+    if (tableWrapEl && scrollTop > 0) {
+      tableWrapEl.scrollTop = scrollTop;
+    }
     window.addEventListener('click', closeMenu);
     window.addEventListener('keydown', onGlobalKeydown);
     window.addEventListener('resize', closeMenu);
@@ -453,21 +474,43 @@
     {/if}
   </div>
 
-  <div class="table-wrap" onscroll={closeMenu}>
+  <div
+    class="table-wrap"
+    bind:this={tableWrapEl}
+    onscroll={(e) => {
+      closeMenu();
+      scrollTop = (e.currentTarget as HTMLDivElement).scrollTop;
+    }}
+  >
     {#if filtered.length === 0 && !scanning}
-      <div class="empty muted">
+      <div class="empty-state">
+        <div class="empty-state-icon" aria-hidden="true">
+          <Icon name={hasActiveFilters ? 'search' : 'projects'} size={20} />
+        </div>
         {#if projects.length === 0}
-          No Rust projects in these folders. Add another folder.
+          <h3 class="empty-state-title">No Rust projects yet</h3>
+          <p class="empty-state-text">No Rust projects in these folders. Add another folder from the top bar.</p>
+        {:else if hasActiveFilters}
+          <h3 class="empty-state-title">No matching projects</h3>
+          <p class="empty-state-text">Try adjusting your search or filter selections.</p>
+          <div class="empty-state-actions">
+            <button type="button" class="btn btn-sm" onclick={clearFilters}>
+              <Icon name="x" size={13} />
+              <span>Clear filters</span>
+            </button>
+          </div>
         {:else if activeTab === 'hidden'}
-          No hidden projects. Right-click any project to hide it from the main list.
+          <h3 class="empty-state-title">No hidden projects</h3>
+          <p class="empty-state-text">Right-click any project to hide it from the main list.</p>
         {:else if activeTab === 'excluded'}
-          No excluded projects. Right-click any project to exclude it from auto clean and the main list.
+          <h3 class="empty-state-title">No excluded projects</h3>
+          <p class="empty-state-text">Right-click any project to exclude it from auto clean and the main list.</p>
         {:else if activeTab === 'inUse'}
-          No projects are currently in use.
+          <h3 class="empty-state-title">No projects in use</h3>
+          <p class="empty-state-text">No active Cargo builds or running executables are holding target folders.</p>
         {:else if activeTab === 'clean'}
-          No clean projects right now.
-        {:else}
-          No projects match the current filters.
+          <h3 class="empty-state-title">No clean projects</h3>
+          <p class="empty-state-text">Every tracked project currently has build output on disk.</p>
         {/if}
       </div>
     {:else}
@@ -475,18 +518,16 @@
         <thead>
           <tr>
             <th class="col-check">
-              <input
-                type="checkbox"
-                class="proj-cb"
+              <Checkbox
                 checked={allVisibleSelected}
                 indeterminate={someVisibleSelected}
                 disabled={filtered.length === 0}
-                aria-label="Select all visible projects"
+                ariaLabel="Select all visible projects"
                 title="Select all visible projects"
                 onchange={toggleSelectAllVisible}
               />
             </th>
-            <th>
+            <th class="col-name">
               <button type="button" class="sort-btn" onclick={() => toggleSort('name')}>
                 Project {sortBy === 'name' ? (sortDesc ? '↓' : '↑') : ''}
               </button>
@@ -498,7 +539,7 @@
             </th>
             <th class="col-used">
               <button type="button" class="sort-btn" onclick={() => toggleSort('modified')}>
-                Used {sortBy === 'modified' ? (sortDesc ? '↓' : '↑') : ''}
+                Last built {sortBy === 'modified' ? (sortDesc ? '↓' : '↑') : ''}
               </button>
             </th>
             <th class="col-safety">
@@ -523,28 +564,26 @@
               onkeydown={(e) => handleRowKeydown(e, idx, proj)}
             >
               <td class="col-check" onclick={(e) => e.stopPropagation()}>
-                <input
-                  type="checkbox"
-                  class="proj-cb"
+                <Checkbox
                   checked={selectedProjectIds.has(proj.id)}
-                  aria-label="Select {proj.name}"
+                  ariaLabel="Select {proj.name}"
                   onclick={(e) => toggleProjectCheck(proj, e)}
                 />
               </td>
               <td class="col-name">
                 <div class="name-line">
-                  <span class="proj-name">{proj.name}</span>
-                  {#if proj.isTauri}<span class="mini-tag">Tauri</span>{/if}
-                  {#if proj.isWorkspace}<span class="mini-tag">WS</span>{/if}
-                  {#if proj.isOrphan}<span class="mini-tag">Orphan</span>{/if}
-                  {#if settingsFor(proj)?.neverClean}<span class="mini-tag tag-pin">Pinned</span>{/if}
+                  <span class="proj-name" title={proj.name}>{proj.name}</span>
+                  {#if proj.isTauri}<span class="tag">Tauri</span>{/if}
+                  {#if proj.isWorkspace}<span class="tag">WS</span>{/if}
+                  {#if proj.isOrphan}<span class="tag">Orphan</span>{/if}
+                  {#if settingsFor(proj)?.neverClean}<span class="tag tag-accent">Pinned</span>{/if}
                   {#if proj.sharedProjects.length > 1}
-                    <span class="mini-tag" title="Shared across {proj.sharedProjects.length} projects">
+                    <span class="tag" title="Shared across {proj.sharedProjects.length} projects">
                       Shared ({proj.sharedProjects.length})
                     </span>
                   {/if}
                   {#if proj.artifacts.length > 0}
-                    <span class="mini-tag" title="{proj.artifacts.length} rescuable artifact(s)">
+                    <span class="tag" title="{proj.artifacts.length} rescuable artifact(s)">
                       {proj.artifacts.length} pkg
                     </span>
                   {/if}
@@ -872,23 +911,24 @@
   .tabs-bar {
     display: flex;
     align-items: center;
-    gap: 4px;
-    padding: 8px 16px 0;
+    gap: var(--space-1);
+    padding: var(--space-2) var(--space-4) 0;
     background: var(--surface);
     border-bottom: 1px solid var(--line-subtle);
+    overflow-x: auto;
   }
 
   .tab-btn {
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    height: 32px;
-    padding: 0 12px;
+    height: var(--control-h-sm);
+    padding: 0 var(--space-3);
     border: 0;
     border-bottom: 2px solid transparent;
     background: transparent;
     color: var(--muted);
-    font-size: 13px;
+    font-size: var(--text-base);
     font-weight: 500;
     cursor: pointer;
     transition: color 120ms ease, border-color 120ms ease;
@@ -906,13 +946,13 @@
   }
 
   .tab-count {
-    font-size: 11px;
+    font-size: var(--text-xs);
     font-weight: 600;
     color: var(--muted);
     background: var(--surface-alt);
     border: 1px solid var(--line-subtle);
     padding: 0 6px;
-    border-radius: 999px;
+    border-radius: var(--radius-pill);
     min-width: 20px;
     text-align: center;
   }
@@ -926,8 +966,8 @@
   .toolbar {
     display: flex;
     align-items: center;
-    gap: 8px;
-    padding: 12px 16px;
+    gap: var(--space-2);
+    padding: var(--space-3) var(--space-4);
     border-bottom: 1px solid var(--line);
     background: var(--surface);
     flex-wrap: wrap;
@@ -935,7 +975,7 @@
 
   .search {
     flex: 1;
-    min-width: 180px;
+    min-width: 160px;
   }
 
   .table-wrap {
@@ -943,11 +983,6 @@
     overflow-y: auto;
     overflow-x: hidden;
     background: transparent;
-  }
-
-  .empty {
-    padding: 40px 20px;
-    text-align: center;
   }
 
   .data-table {
@@ -962,9 +997,9 @@
     z-index: 2;
     background: var(--surface-solid);
     border-bottom: 1px solid var(--line);
-    padding: 10px 12px;
+    padding: 10px var(--space-3);
     text-align: left;
-    font-size: 11.5px;
+    font-size: var(--text-sm);
     font-weight: 600;
     text-transform: uppercase;
     letter-spacing: 0.04em;
@@ -993,6 +1028,8 @@
     border-bottom: 1px solid var(--line-subtle);
     cursor: pointer;
     transition: background-color 80ms ease;
+    user-select: none;
+    -webkit-user-select: none;
   }
 
   .data-table tbody tr:hover {
@@ -1008,29 +1045,15 @@
     box-shadow: inset 2px 0 0 var(--accent);
   }
 
-  .data-table tbody tr {
-    user-select: none;
-    -webkit-user-select: none;
-  }
-
   .data-table td {
-    padding: 10px 12px;
+    padding: 10px var(--space-3);
     vertical-align: middle;
   }
 
   .col-check {
-    width: 42px;
+    width: 40px;
     padding-right: 0 !important;
     text-align: center;
-  }
-
-  .proj-cb {
-    width: 16px;
-    height: 16px;
-    accent-color: var(--accent);
-    cursor: pointer;
-    vertical-align: middle;
-    margin: 0;
   }
 
   .sel-chip {
@@ -1038,12 +1061,12 @@
     align-items: center;
     gap: 6px;
     height: var(--control-h);
-    padding: 0 8px 0 12px;
+    padding: 0 var(--space-2) 0 var(--space-3);
     border-radius: var(--radius-sm);
     background: var(--accent-soft);
     border: 1px solid color-mix(in srgb, var(--accent) 26%, transparent);
     color: var(--accent);
-    font-size: 12.5px;
+    font-size: var(--text-sm);
     font-weight: 600;
     white-space: nowrap;
   }
@@ -1055,7 +1078,7 @@
     width: 22px;
     height: 22px;
     border: 0;
-    border-radius: 5px;
+    border-radius: var(--radius-xs);
     background: transparent;
     color: var(--accent);
     cursor: pointer;
@@ -1067,55 +1090,46 @@
 
   .col-name {
     min-width: 0;
+    overflow: hidden;
   }
 
   .name-line {
     display: flex;
     align-items: center;
     gap: 6px;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
+    overflow: hidden;
+    min-width: 0;
   }
 
   .proj-name {
     font-weight: 500;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    min-width: 0;
   }
 
   .proj-path {
-    font-size: 11px;
+    font-size: var(--text-xs);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
 
-  .mini-tag {
-    font-size: 11px;
-    font-weight: 500;
-    padding: 1px 6px;
-    border-radius: 999px;
-    border: 1px solid var(--line);
-    color: var(--muted);
-    background: var(--surface-alt);
-  }
-
-  .tag-pin {
-    color: var(--accent);
-    background: var(--accent-soft);
-    border-color: color-mix(in srgb, var(--accent) 24%, transparent);
-  }
-
   .col-size {
     font-weight: 600;
-    width: 96px;
+    width: 88px;
   }
 
   .col-used {
-    font-size: 12px;
+    font-size: var(--text-sm);
     white-space: nowrap;
-    width: 96px;
+    width: 102px;
   }
 
   .col-safety {
-    width: 132px;
+    width: 128px;
   }
 
   /* Custom native-styled context menu */
@@ -1135,7 +1149,7 @@
 
   .ctx-header {
     padding: 5px 10px 6px;
-    font-size: 11.5px;
+    font-size: var(--text-sm);
     font-weight: 600;
     color: var(--muted);
     white-space: nowrap;
@@ -1150,13 +1164,13 @@
     align-items: center;
     gap: 9px;
     width: 100%;
-    height: 32px;
+    height: var(--control-h-sm);
     padding: 0 10px;
     border: 0;
     border-radius: var(--radius-sm);
     background: transparent;
     color: var(--text);
-    font-size: 13px;
+    font-size: var(--text-base);
     font-weight: 500;
     text-align: left;
     cursor: pointer;
@@ -1169,19 +1183,19 @@
   }
 
   .ctx-item:disabled {
-    opacity: 0.42;
+    opacity: 0.44;
     cursor: not-allowed;
   }
 
   .ctx-sep {
     height: 1px;
-    margin: 4px 6px;
+    margin: var(--space-1) 6px;
     background: var(--line-subtle);
   }
 
   .ctx-label {
     padding: 3px 10px 2px;
-    font-size: 11px;
+    font-size: var(--text-xs);
     font-weight: 600;
     text-transform: uppercase;
     letter-spacing: 0.04em;
@@ -1190,5 +1204,19 @@
 
   .ctx-accent {
     color: var(--accent);
+  }
+
+  @media (max-width: 780px) {
+    .col-used {
+      width: 90px;
+    }
+
+    .col-size {
+      width: 76px;
+    }
+
+    .col-safety {
+      width: 118px;
+    }
   }
 </style>

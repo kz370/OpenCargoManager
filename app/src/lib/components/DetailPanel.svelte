@@ -4,6 +4,7 @@
   import SafetyBadge from './SafetyBadge.svelte';
   import Icon from './Icon.svelte';
   import Toggle from './Toggle.svelte';
+  import Checkbox from './Checkbox.svelte';
 
   let {
     project,
@@ -223,7 +224,7 @@
               }}
               role="presentation"
             >
-              <Toggle
+              <Checkbox
                 checked={selectedItemIds.has(item.id)}
                 disabled={item.safety === 'keep' || item.inUse}
                 ariaLabel="Select {itemLabel(item)}"
@@ -280,10 +281,10 @@
     overflow-y: auto;
     background: var(--surface);
     border-left: 1px solid var(--glass-border);
-    padding: 18px;
+    padding: var(--space-4);
     display: flex;
     flex-direction: column;
-    gap: 18px;
+    gap: var(--space-4);
   }
 
   .detail.drawer {
@@ -299,15 +300,15 @@
   .empty {
     margin: auto;
     text-align: center;
-    padding: 24px;
-    font-size: 13px;
+    padding: var(--space-6);
+    font-size: var(--text-base);
   }
 
   .header {
     display: flex;
     flex-direction: column;
-    gap: 6px;
-    padding-bottom: 12px;
+    gap: var(--space-2);
+    padding-bottom: var(--space-3);
     border-bottom: 1px solid var(--line-subtle);
   }
 
@@ -315,12 +316,12 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 8px;
+    gap: var(--space-2);
   }
 
   .title {
     margin: 0;
-    font-size: 16px;
+    font-size: var(--text-md);
     font-weight: 600;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -328,7 +329,7 @@
   }
 
   .total {
-    font-size: 20px;
+    font-size: var(--text-lg);
     font-weight: 600;
     text-align: left;
     letter-spacing: -0.02em;
@@ -337,36 +338,18 @@
   .tags {
     display: flex;
     flex-wrap: wrap;
-    gap: 6px;
+    gap: var(--space-1);
     align-items: center;
   }
 
-  .tag {
-    font-size: 12px;
-    padding: 1px 6px;
-    border-radius: 4px;
-    border: 1px solid var(--line);
-    color: var(--muted);
-    background: var(--surface-alt);
-  }
-
   .meta {
-    font-size: 12px;
+    font-size: var(--text-sm);
   }
 
   .section {
     display: flex;
     flex-direction: column;
-    gap: 8px;
-  }
-
-  .section-title {
-    margin: 0;
-    font-size: 12px;
-    font-weight: 600;
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
-    color: var(--muted);
+    gap: var(--space-2);
   }
 
   .path-block {
@@ -376,21 +359,21 @@
   }
 
   .path-label {
-    font-size: 11px;
+    font-size: var(--text-xs);
   }
 
   .path-val {
     word-break: break-all;
     background: var(--surface-alt);
     border: 1px solid var(--line-subtle);
-    border-radius: 4px;
-    padding: 4px 6px;
+    border-radius: var(--radius-sm);
+    padding: var(--space-1) var(--space-2);
   }
 
   .callout {
-    padding: 8px 10px;
-    border-radius: 4px;
-    font-size: 12px;
+    padding: var(--space-2) var(--space-3);
+    border-radius: var(--radius-sm);
+    font-size: var(--text-sm);
     border: 1px solid transparent;
   }
 
@@ -407,23 +390,23 @@
   }
 
   .shared-list {
-    margin: 4px 0 0;
-    padding-left: 16px;
+    margin: var(--space-1) 0 0;
+    padding-left: var(--space-4);
     word-break: break-all;
   }
 
   .item-list {
     display: flex;
     flex-direction: column;
-    gap: 6px;
+    gap: var(--space-2);
   }
 
   .item-row {
     display: flex;
     align-items: flex-start;
-    gap: 8px;
-    padding: 8px;
-    border-radius: 4px;
+    gap: var(--space-2);
+    padding: var(--space-2) var(--space-3);
+    border-radius: var(--radius-sm);
     border: 1px solid var(--line-subtle);
     background: var(--surface);
     cursor: pointer;
@@ -431,7 +414,7 @@
   }
 
   .item-row.indent {
-    margin-left: 12px;
+    margin-left: var(--space-3);
   }
 
   .item-row:hover:not(.disabled) {
@@ -454,14 +437,14 @@
     min-width: 0;
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    gap: var(--space-1);
   }
 
   .item-top {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 8px;
+    gap: var(--space-2);
   }
 
   .item-name {
@@ -472,30 +455,30 @@
   }
 
   .item-size {
-    font-size: 12px;
+    font-size: var(--text-sm);
     font-weight: 600;
   }
 
   .item-note {
-    font-size: 12px;
+    font-size: var(--text-sm);
     line-height: 1.35;
   }
 
   .artifact-list {
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    gap: var(--space-1);
   }
 
   .artifact-row {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 8px;
-    font-size: 12px;
-    padding: 4px 6px;
+    gap: var(--space-2);
+    font-size: var(--text-sm);
+    padding: var(--space-1) var(--space-2);
     background: var(--surface-alt);
-    border-radius: 4px;
+    border-radius: var(--radius-sm);
   }
 
   .art-name {
@@ -508,12 +491,8 @@
     align-self: flex-start;
   }
 
-  .small {
-    font-size: 12px;
-  }
-
   .rules-section {
-    padding: 10px 12px;
+    padding: var(--space-3);
     border-radius: var(--radius-sm);
     background: var(--surface-alt);
     border: 1px solid var(--line-subtle);
@@ -523,7 +502,7 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 10px;
+    gap: var(--space-2);
   }
 
   .rule-line-text {
@@ -533,17 +512,18 @@
   }
 
   .rule-label {
-    font-size: 13px;
+    font-size: var(--text-base);
     font-weight: 500;
   }
 
   .limit-row {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: var(--space-2);
   }
 
   .limit-input {
     width: 84px;
+    text-align: left;
   }
 </style>
