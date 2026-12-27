@@ -23,6 +23,23 @@
 
   const withOutput = $derived(projects.filter((p) => p.totalBytes > 0));
   const cleanCount = $derived(projects.length - withOutput.length);
+  const busySafeBytes = $derived(
+    projects.reduce(
+      (sum, p) =>
+        sum +
+        p.items
+          .filter((i) => i.safety === 'safe' && i.inUse)
+          .reduce((s, i) => s + i.bytes, 0),
+      0
+    )
+  );
+  const freeDisabledReason = $derived(
+    breakdown.safeBytes > 0
+      ? ''
+      : busySafeBytes > 0
+        ? `${formatBytes(busySafeBytes)} of safe items are currently in use (active build or running executable).`
+        : 'No safe items available to clean right now.'
+  );
   const biggest = $derived(
     [...withOutput].sort((a, b) => b.totalBytes - a.totalBytes).slice(0, 6)
   );
@@ -52,6 +69,7 @@
             type="button"
             class="btn btn-primary"
             disabled={breakdown.safeBytes === 0}
+            title={freeDisabledReason || `Clean ${formatBytes(breakdown.safeBytes)} of safe items`}
             onclick={onFreeSpace}
           >
             <Icon name="clean" size={14} />
@@ -59,6 +77,13 @@
           </button>
         </div>
       </div>
+
+      {#if breakdown.safeBytes === 0 && busySafeBytes > 0}
+        <div class="busy-safe-hint small">
+          <Icon name="clock" size={13} />
+          <span>{freeDisabledReason}</span>
+        </div>
+      {/if}
 
       <DiskStrip {breakdown} />
     </div>
@@ -180,6 +205,17 @@
   .safe-hint {
     color: var(--accent);
     font-weight: 600;
+  }
+
+  .busy-safe-hint {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 10px;
+    border-radius: var(--radius-sm);
+    background: var(--warn-soft);
+    color: var(--warn);
+    align-self: flex-start;
   }
 
   .hero-actions {
