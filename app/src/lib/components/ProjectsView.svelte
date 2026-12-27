@@ -25,6 +25,7 @@
     onRefreshProject,
     onOpenFolder,
     onOpenTerminal,
+    onRunCommand,
     onOpenEditor,
     onQuickCleanIncremental,
     onRescue,
@@ -51,6 +52,22 @@
     onRefreshProject?: (path: string) => Promise<void>;
     onOpenFolder?: (path: string) => Promise<void>;
     onOpenTerminal?: (path: string) => Promise<void>;
+    onRunCommand?: (
+      path: string,
+      commandId:
+        | 'tauri_dev'
+        | 'tauri_build'
+        | 'cargo_check'
+        | 'cargo_build'
+        | 'cargo_build_release'
+        | 'cargo_run'
+        | 'cargo_test'
+        | 'cargo_clippy'
+        | 'cargo_update'
+        | 'cargo_clean'
+        | 'cargo_rebuild'
+        | 'cargo_rebuild_release'
+    ) => Promise<void>;
     onOpenEditor?: (editorId: string, path: string) => Promise<void>;
     onQuickCleanIncremental?: (itemIds: number[]) => void;
     onRescue?: (project: ProjectRecord) => void;
@@ -90,8 +107,15 @@
   let tableWrapEl = $state<HTMLDivElement | null>(null);
   let selectedProjectIds = $state<Set<number>>(new Set());
   let anchorProjectId = $state<number | null>(null);
-  let ctxMenu = $state<{ proj: ProjectRecord; x: number; y: number; multi: boolean; flipSub: boolean } | null>(null);
-  let openSubmenu = $state<'editor' | 'clean' | null>(null);
+  let ctxMenu = $state<{
+    proj: ProjectRecord;
+    x: number;
+    y: number;
+    multi: boolean;
+    flipSub: boolean;
+    flipSubY: boolean;
+  } | null>(null);
+  let openSubmenu = $state<'editor' | 'clean' | 'commands' | null>(null);
 
   const hasActiveFilters = $derived(
     query.trim().length > 0 || safetyFilter !== 'all' || typeFilter !== 'all'
@@ -326,6 +350,12 @@
   const ctxCleanOpts = $derived(
     ctxMenu ? cleanOptionsFor(ctxMenu.multi ? selectedProjects : [ctxMenu.proj]) : []
   );
+  const ctxSelectDisabled = $derived(
+    ctxMenu ? ctxMenu.proj.inUse || ctxMenu.proj.items.every((i) => i.safety === 'keep' || i.inUse) : false
+  );
+  const ctxSelectDisabledReason = $derived(
+    ctxMenu && ctxSelectDisabled ? selectDisabledReason(ctxMenu.proj) : ''
+  );
   const allVisibleSelected = $derived(
     filtered.length > 0 && filtered.every((p) => selectedProjectIds.has(p.id))
   );
@@ -374,7 +404,14 @@
     }
   }
 
-  type CleanOption = { key: string; label: string; ids: number[]; bytes: number; accent?: boolean };
+  type CleanOption = {
+    key: string;
+    label: string;
+    ids: number[];
+    bytes: number;
+    accent?: boolean;
+    disabledReason?: string;
+  };
 
   function dedupBytes(items: Item[]): number {
     const sorted = [...items].sort((a, b) => a.path.length - b.path.length);
@@ -393,17 +430,84 @@
     return bytes;
   }
 
+  function disabledReasonForItems(
+    targets: ProjectRecord[],
+    matchingRaw: Item[],
+    emptyLabel: string
+  ): string {
+    if (targets.every(isClean)) {
+      return targets.length > 1
+        ? 'Selected projects have no build output on disk.'
+        : 'Project has no build output on disk yet.';
+    }
+    if (matchingRaw.length === 0) return emptyLabel;
+    const busy = matchingRaw.filter((i) => i.inUse);
+    if (busy.length > 0) {
+      const reasons = [...new Set(busy.map((i) => i.inUseReason?.trim()).filter((r): r is string => Boolean(r)))];
+      if (reasons.length === 1) return `In use: ${reasons[0]}`;
+      return `${formatBytes(dedupBytes(busy))} currently in use — close the active build or running app first.`;
+    }
+    if (matchingRaw.every((i) => i.safety === 'keep')) {
+      return 'Protected items — never deletable.';
+    }
+    return 'Nothing available to clean right now.';
+  }
+
+  function selectDisabledReason(proj: ProjectRecord): string {
+    if (isClean(proj)) return 'Project has no build output on disk yet.';
+    const busy = proj.items.filter((i) => i.inUse);
+    if (proj.inUse || (busy.length > 0 && proj.items.every((i) => i.safety === 'keep' || i.inUse))) {
+      const reasons = [...new Set(busy.map((i) => i.inUseReason?.trim()).filter((r): r is string => Boolean(r)))];
+      if (reasons.length === 1) return `In use: ${reasons[0]}`;
+      return 'Currently in use by an active build or running executable.';
+    }
+    if (proj.items.every((i) => i.safety === 'keep')) {
+      return 'All items in this project are protected and cannot be deleted.';
+    }
+    return '';
+  }
+
   function cleanOptionsFor(targets: ProjectRecord[]): CleanOption[] {
-    const allItems = targets.flatMap((p) => p.items.filter((i) => i.safety !== 'keep' && !i.inUse));
-    const inc = allItems.filter((i) => i.kind === 'incremental');
-    const debug = allItems.filter((i) => i.profile === 'debug' && i.kind !== 'incremental');
-    const release = allItems.filter((i) => i.profile === 'release');
-    const all = allItems;
+    const rawAll = targets.flatMap((p) => p.items);
+    const rawInc = rawAll.filter((i) => i.kind === 'incremental');
+    const rawDebug = rawAll.filter((i) => i.profile === 'debug' && i.kind !== 'incremental');
+    const rawRelease = rawAll.filter((i) => i.profile === 'release');
+
+    const inc = rawInc.filter((i) => i.safety !== 'keep' && !i.inUse);
+    const debug = rawDebug.filter((i) => i.safety !== 'keep' && !i.inUse);
+    const release = rawRelease.filter((i) => i.safety !== 'keep' && !i.inUse);
+    const all = rawAll.filter((i) => i.safety !== 'keep' && !i.inUse);
+
     return [
-      { key: 'inc', label: 'Incremental cache', ids: inc.map((i) => i.id), bytes: dedupBytes(inc), accent: true },
-      { key: 'debug', label: 'Debug builds', ids: debug.map((i) => i.id), bytes: dedupBytes(debug) },
-      { key: 'release', label: 'Release builds', ids: release.map((i) => i.id), bytes: dedupBytes(release) },
-      { key: 'all', label: 'All deletable outputs', ids: all.map((i) => i.id), bytes: dedupBytes(all) },
+      {
+        key: 'inc',
+        label: 'Incremental cache',
+        ids: inc.map((i) => i.id),
+        bytes: dedupBytes(inc),
+        accent: true,
+        disabledReason: inc.length === 0 ? disabledReasonForItems(targets, rawInc, 'No incremental cache found.') : undefined,
+      },
+      {
+        key: 'debug',
+        label: 'Debug builds',
+        ids: debug.map((i) => i.id),
+        bytes: dedupBytes(debug),
+        disabledReason: debug.length === 0 ? disabledReasonForItems(targets, rawDebug, 'No debug build outputs found.') : undefined,
+      },
+      {
+        key: 'release',
+        label: 'Release builds',
+        ids: release.map((i) => i.id),
+        bytes: dedupBytes(release),
+        disabledReason: release.length === 0 ? disabledReasonForItems(targets, rawRelease, 'No release build outputs found.') : undefined,
+      },
+      {
+        key: 'all',
+        label: 'All deletable outputs',
+        ids: all.map((i) => i.id),
+        bytes: dedupBytes(all),
+        disabledReason: all.length === 0 ? disabledReasonForItems(targets, rawAll, 'No deletable outputs found.') : undefined,
+      },
     ];
   }
 
@@ -417,12 +521,13 @@
       onSelectProject(proj);
     }
     const menuW = 240;
-    const menuH = isMulti ? 310 : 390;
+    const menuH = isMulti ? 310 : 426;
     const x = Math.min(e.clientX, Math.max(8, window.innerWidth - menuW - 8));
     const y = Math.min(e.clientY, Math.max(8, window.innerHeight - menuH - 8));
-    const flipSub = x + menuW + 250 > window.innerWidth;
+    const flipSub = x + menuW + 276 > window.innerWidth;
+    const flipSubY = y + 430 > window.innerHeight;
     openSubmenu = null;
-    ctxMenu = { proj, x, y, multi: isMulti, flipSub };
+    ctxMenu = { proj, x, y, multi: isMulti, flipSub, flipSubY };
   }
 
   function closeMenu() {
@@ -541,7 +646,7 @@
           type="button"
           class="sel-clear"
           aria-label="Clear selection"
-          title="Clear selection"
+          data-tooltip="Clear selection"
           onclick={clearProjectSelection}
         >
           <Icon name="x" size={12} />
@@ -604,14 +709,18 @@
         <thead>
           <tr>
             <th class="col-check">
-              <Checkbox
-                checked={allVisibleSelected}
-                indeterminate={someVisibleSelected}
-                disabled={filtered.length === 0}
-                ariaLabel="Select all visible projects"
-                title="Select all visible projects"
-                onchange={toggleSelectAllVisible}
-              />
+              <span
+                class="tt-wrap"
+                data-tooltip={filtered.length === 0 ? 'No visible projects to select.' : 'Select all visible projects'}
+              >
+                <Checkbox
+                  checked={allVisibleSelected}
+                  indeterminate={someVisibleSelected}
+                  disabled={filtered.length === 0}
+                  ariaLabel="Select all visible projects"
+                  onchange={toggleSelectAllVisible}
+                />
+              </span>
             </th>
             <th class="col-name">
               <button type="button" class="sort-btn" onclick={() => toggleSort('name')}>
@@ -673,23 +782,23 @@
                   </td>
                   <td class="col-name">
                     <div class="name-line">
-                      <span class="proj-name" title={proj.name}>{proj.name}</span>
+                      <span class="proj-name" data-tooltip={proj.name}>{proj.name}</span>
                       {#if proj.isTauri}<span class="tag">Tauri</span>{/if}
                       {#if proj.isWorkspace}<span class="tag">WS</span>{/if}
                       {#if proj.isOrphan}<span class="tag">Orphan</span>{/if}
                       {#if settingsFor(proj)?.neverClean}<span class="tag tag-accent">Pinned</span>{/if}
                       {#if proj.sharedProjects.length > 1}
-                        <span class="tag" title="Shared across {proj.sharedProjects.length} projects">
+                        <span class="tag" data-tooltip="Shared across {proj.sharedProjects.length} projects">
                           Shared ({proj.sharedProjects.length})
                         </span>
                       {/if}
                       {#if proj.artifacts.length > 0}
-                        <span class="tag" title="{proj.artifacts.length} rescuable artifact(s)">
+                        <span class="tag" data-tooltip="{proj.artifacts.length} rescuable artifact(s)">
                           {proj.artifacts.length} pkg
                         </span>
                       {/if}
                     </div>
-                    <div class="mono muted proj-path" title={proj.targetPath}>{proj.targetPath}</div>
+                    <div class="mono muted proj-path" data-tooltip={proj.targetPath}>{proj.targetPath}</div>
                   </td>
                   <td class="num col-size">{formatBytes(proj.totalBytes)}</td>
                   <td class="col-used muted">{formatRelativeTime(proj.lastModified)}</td>
@@ -726,23 +835,23 @@
                 </td>
                 <td class="col-name">
                   <div class="name-line">
-                    <span class="proj-name" title={proj.name}>{proj.name}</span>
+                    <span class="proj-name" data-tooltip={proj.name}>{proj.name}</span>
                     {#if proj.isTauri}<span class="tag">Tauri</span>{/if}
                     {#if proj.isWorkspace}<span class="tag">WS</span>{/if}
                     {#if proj.isOrphan}<span class="tag">Orphan</span>{/if}
                     {#if settingsFor(proj)?.neverClean}<span class="tag tag-accent">Pinned</span>{/if}
                     {#if proj.sharedProjects.length > 1}
-                      <span class="tag" title="Shared across {proj.sharedProjects.length} projects">
+                      <span class="tag" data-tooltip="Shared across {proj.sharedProjects.length} projects">
                         Shared ({proj.sharedProjects.length})
                       </span>
                     {/if}
                     {#if proj.artifacts.length > 0}
-                      <span class="tag" title="{proj.artifacts.length} rescuable artifact(s)">
+                      <span class="tag" data-tooltip="{proj.artifacts.length} rescuable artifact(s)">
                         {proj.artifacts.length} pkg
                       </span>
                     {/if}
                   </div>
-                  <div class="mono muted proj-path" title={proj.targetPath}>{proj.targetPath}</div>
+                  <div class="mono muted proj-path" data-tooltip={proj.targetPath}>{proj.targetPath}</div>
                 </td>
                 <td class="num col-size">{formatBytes(proj.totalBytes)}</td>
                 <td class="col-used muted">{formatRelativeTime(proj.lastModified)}</td>
@@ -797,19 +906,21 @@
           {#if openSubmenu === 'clean'}
             <div class={['ctx-submenu', ctxMenu.flipSub && 'flip']} role="menu">
               {#each ctxCleanOpts as opt (opt.key)}
-                <button
-                  type="button"
-                  class={['ctx-item', opt.accent && opt.ids.length > 0 && 'ctx-accent']}
-                  role="menuitem"
-                  disabled={opt.ids.length === 0}
-                  onclick={() => {
-                    onQuickCleanIncremental(opt.ids);
-                    closeMenu();
-                  }}
-                >
-                  <span class="ctx-text">{opt.label}</span>
-                  <span class="ctx-meta num">{opt.ids.length > 0 ? formatBytes(opt.bytes) : '0 B'}</span>
-                </button>
+                <div class="tt-wrap-block" data-tooltip={opt.disabledReason}>
+                  <button
+                    type="button"
+                    class={['ctx-item', opt.accent && opt.ids.length > 0 && 'ctx-accent']}
+                    role="menuitem"
+                    disabled={opt.ids.length === 0}
+                    onclick={() => {
+                      onQuickCleanIncremental(opt.ids);
+                      closeMenu();
+                    }}
+                  >
+                    <span class="ctx-text">{opt.label}</span>
+                    <span class="ctx-meta num">{opt.ids.length > 0 ? formatBytes(opt.bytes) : '0 B'}</span>
+                  </button>
+                </div>
               {/each}
             </div>
           {/if}
@@ -886,7 +997,7 @@
         <span>Clear selection</span>
       </button>
     {:else}
-    <div class="ctx-header" title={ctxMenu.proj.name}>{ctxMenu.proj.name}</div>
+    <div class="ctx-header" data-tooltip={ctxMenu.proj.name}>{ctxMenu.proj.name}</div>
     <button
       type="button"
       class="ctx-item"
@@ -926,6 +1037,203 @@
         <Icon name="terminal" size={14} />
         <span>Open in terminal</span>
       </button>
+    {/if}
+    {#if !ctxMenu.proj.isOrphan && onRunCommand}
+      <div
+        class="ctx-sub-wrap"
+        role="none"
+        onmouseenter={() => (openSubmenu = 'commands')}
+        onmouseleave={() => openSubmenu === 'commands' && (openSubmenu = null)}
+      >
+        <button
+          type="button"
+          class="ctx-item ctx-has-sub"
+          role="menuitem"
+          aria-haspopup="menu"
+          aria-expanded={openSubmenu === 'commands'}
+          onclick={() => (openSubmenu = openSubmenu === 'commands' ? null : 'commands')}
+        >
+          <Icon name="play" size={14} />
+          <span class="ctx-text">Commands</span>
+          <Icon name="chevronRight" size={13} />
+        </button>
+        {#if openSubmenu === 'commands'}
+          <div class={['ctx-submenu ctx-submenu-wide', ctxMenu.flipSub && 'flip', ctxMenu.flipSubY && 'flip-y']} role="menu">
+            {#if ctxMenu.proj.isTauri}
+              <button
+                type="button"
+                class="ctx-item ctx-accent"
+                role="menuitem"
+                data-tooltip="Launch Tauri dev server in a new terminal (auto-detects pnpm/npm/yarn/bun/cargo)."
+                onclick={() => {
+                  void onRunCommand(projectOpenRoot(ctxMenu!.proj.rootPath, true), 'tauri_dev');
+                  closeMenu();
+                }}
+              >
+                <Icon name="play" size={14} />
+                <span class="ctx-text">Run Tauri dev</span>
+                <span class="ctx-meta mono">tauri dev</span>
+              </button>
+              <button
+                type="button"
+                class="ctx-item"
+                role="menuitem"
+                data-tooltip="Build production Tauri bundle in a new terminal."
+                onclick={() => {
+                  void onRunCommand(projectOpenRoot(ctxMenu!.proj.rootPath, true), 'tauri_build');
+                  closeMenu();
+                }}
+              >
+                <Icon name="archive" size={14} />
+                <span class="ctx-text">Build Tauri app</span>
+                <span class="ctx-meta mono">tauri build</span>
+              </button>
+              <div class="ctx-sep"></div>
+            {/if}
+            <button
+              type="button"
+              class="ctx-item"
+              role="menuitem"
+              data-tooltip="cargo check"
+              onclick={() => {
+                void onRunCommand(ctxMenu!.proj.rootPath, 'cargo_check');
+                closeMenu();
+              }}
+            >
+              <Icon name="check" size={14} />
+              <span class="ctx-text">Check</span>
+              <span class="ctx-meta mono">cargo check</span>
+            </button>
+            <button
+              type="button"
+              class="ctx-item"
+              role="menuitem"
+              data-tooltip="cargo build"
+              onclick={() => {
+                void onRunCommand(ctxMenu!.proj.rootPath, 'cargo_build');
+                closeMenu();
+              }}
+            >
+              <Icon name="tools" size={14} />
+              <span class="ctx-text">Build (debug)</span>
+              <span class="ctx-meta mono">cargo build</span>
+            </button>
+            <button
+              type="button"
+              class="ctx-item"
+              role="menuitem"
+              data-tooltip="cargo build --release"
+              onclick={() => {
+                void onRunCommand(ctxMenu!.proj.rootPath, 'cargo_build_release');
+                closeMenu();
+              }}
+            >
+              <Icon name="tools" size={14} />
+              <span class="ctx-text">Build (release)</span>
+              <span class="ctx-meta mono">--release</span>
+            </button>
+            <button
+              type="button"
+              class="ctx-item"
+              role="menuitem"
+              data-tooltip="cargo run"
+              onclick={() => {
+                void onRunCommand(ctxMenu!.proj.rootPath, 'cargo_run');
+                closeMenu();
+              }}
+            >
+              <Icon name="play" size={14} />
+              <span class="ctx-text">Run</span>
+              <span class="ctx-meta mono">cargo run</span>
+            </button>
+            <button
+              type="button"
+              class="ctx-item"
+              role="menuitem"
+              data-tooltip="cargo test"
+              onclick={() => {
+                void onRunCommand(ctxMenu!.proj.rootPath, 'cargo_test');
+                closeMenu();
+              }}
+            >
+              <Icon name="check" size={14} />
+              <span class="ctx-text">Test</span>
+              <span class="ctx-meta mono">cargo test</span>
+            </button>
+            <button
+              type="button"
+              class="ctx-item"
+              role="menuitem"
+              data-tooltip="cargo clippy --all-targets"
+              onclick={() => {
+                void onRunCommand(ctxMenu!.proj.rootPath, 'cargo_clippy');
+                closeMenu();
+              }}
+            >
+              <Icon name="sparkle" size={14} />
+              <span class="ctx-text">Clippy</span>
+              <span class="ctx-meta mono">--all-targets</span>
+            </button>
+            <button
+              type="button"
+              class="ctx-item"
+              role="menuitem"
+              data-tooltip="cargo update"
+              onclick={() => {
+                void onRunCommand(ctxMenu!.proj.rootPath, 'cargo_update');
+                closeMenu();
+              }}
+            >
+              <Icon name="refreshAll" size={14} />
+              <span class="ctx-text">Update deps</span>
+              <span class="ctx-meta mono">cargo update</span>
+            </button>
+            <div class="ctx-sep"></div>
+            <button
+              type="button"
+              class="ctx-item"
+              role="menuitem"
+              data-tooltip="cargo clean && cargo build"
+              onclick={() => {
+                void onRunCommand(ctxMenu!.proj.rootPath, 'cargo_rebuild');
+                closeMenu();
+              }}
+            >
+              <Icon name="refreshAll" size={14} />
+              <span class="ctx-text">Rebuild (debug)</span>
+              <span class="ctx-meta mono">clean + build</span>
+            </button>
+            <button
+              type="button"
+              class="ctx-item"
+              role="menuitem"
+              data-tooltip="cargo clean && cargo build --release"
+              onclick={() => {
+                void onRunCommand(ctxMenu!.proj.rootPath, 'cargo_rebuild_release');
+                closeMenu();
+              }}
+            >
+              <Icon name="refreshAll" size={14} />
+              <span class="ctx-text">Rebuild (release)</span>
+              <span class="ctx-meta mono">clean + rel</span>
+            </button>
+            <button
+              type="button"
+              class="ctx-item"
+              role="menuitem"
+              data-tooltip="cargo clean"
+              onclick={() => {
+                void onRunCommand(ctxMenu!.proj.rootPath, 'cargo_clean');
+                closeMenu();
+              }}
+            >
+              <Icon name="trash" size={14} />
+              <span class="ctx-text">Cargo clean</span>
+              <span class="ctx-meta mono">cargo clean</span>
+            </button>
+          </div>
+        {/if}
+      </div>
     {/if}
     {#if !ctxMenu.proj.isOrphan && onOpenEditor && (visibleEditors.length > 0 || onManageEditors)}
       <div
@@ -1007,37 +1315,41 @@
         {#if openSubmenu === 'clean'}
           <div class={['ctx-submenu', ctxMenu.flipSub && 'flip']} role="menu">
             {#each ctxCleanOpts as opt (opt.key)}
-              <button
-                type="button"
-                class={['ctx-item', opt.accent && opt.ids.length > 0 && 'ctx-accent']}
-                role="menuitem"
-                disabled={opt.ids.length === 0}
-                onclick={() => {
-                  onQuickCleanIncremental(opt.ids);
-                  closeMenu();
-                }}
-              >
-                <span class="ctx-text">{opt.label}</span>
-                <span class="ctx-meta num">{opt.ids.length > 0 ? formatBytes(opt.bytes) : '0 B'}</span>
-              </button>
+              <div class="tt-wrap-block" data-tooltip={opt.disabledReason}>
+                <button
+                  type="button"
+                  class={['ctx-item', opt.accent && opt.ids.length > 0 && 'ctx-accent']}
+                  role="menuitem"
+                  disabled={opt.ids.length === 0}
+                  onclick={() => {
+                    onQuickCleanIncremental(opt.ids);
+                    closeMenu();
+                  }}
+                >
+                  <span class="ctx-text">{opt.label}</span>
+                  <span class="ctx-meta num">{opt.ids.length > 0 ? formatBytes(opt.bytes) : '0 B'}</span>
+                </button>
+              </div>
             {/each}
           </div>
         {/if}
       </div>
     {/if}
-    <button
-      type="button"
-      class="ctx-item"
-      role="menuitem"
-      disabled={ctxMenu.proj.inUse || ctxMenu.proj.items.every((i) => i.safety === 'keep' || i.inUse)}
-      onclick={() => {
-        onToggleProject(ctxMenu!.proj);
-        closeMenu();
-      }}
-    >
-      <Icon name="check" size={14} />
-      <span>{isProjectChecked(ctxMenu.proj) ? 'Deselect project' : 'Select for cleanup'}</span>
-    </button>
+    <div class="tt-wrap-block" data-tooltip={ctxSelectDisabledReason || undefined}>
+      <button
+        type="button"
+        class="ctx-item"
+        role="menuitem"
+        disabled={ctxSelectDisabled}
+        onclick={() => {
+          onToggleProject(ctxMenu!.proj);
+          closeMenu();
+        }}
+      >
+        <Icon name="check" size={14} />
+        <span>{isProjectChecked(ctxMenu.proj) ? 'Deselect project' : 'Select for cleanup'}</span>
+      </button>
+    </div>
     {#if onRescue && ctxMenu.proj.artifacts.length > 0}
       <button
         type="button"
@@ -1519,12 +1831,23 @@
     display: flex;
     flex-direction: column;
     gap: 2px;
+    max-height: calc(100vh - 16px);
+    overflow-y: auto;
     z-index: 310;
   }
 
   .ctx-submenu.flip {
     left: auto;
     right: calc(100% + 4px);
+  }
+
+  .ctx-submenu.flip-y {
+    top: auto;
+    bottom: -6px;
+  }
+
+  .ctx-submenu-wide {
+    min-width: 262px;
   }
 
   .ctx-empty {

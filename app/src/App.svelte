@@ -36,6 +36,7 @@
   import RescueDialog from './lib/components/RescueDialog.svelte';
   import DebugProfileDialog from './lib/components/DebugProfileDialog.svelte';
   import TitleBar from './lib/components/TitleBar.svelte';
+  import TooltipHost from './lib/components/TooltipHost.svelte';
   import Icon from './lib/components/Icon.svelte';
 
   let loading = $state(true);
@@ -623,6 +624,18 @@
     }
   }
 
+  async function runProjectCommand(
+    path: string,
+    commandId: Parameters<typeof api.runProjectCommand>[1]
+  ) {
+    try {
+      const cmd = await api.runProjectCommand(path, commandId);
+      setBanner({ tone: 'info', text: `Launched "${cmd}" in terminal.` });
+    } catch (err) {
+      setBanner({ tone: 'error', text: String(err) });
+    }
+  }
+
   async function openEditorPath(editorId: string, path: string) {
     try {
       await api.openInEditor(editorId, path);
@@ -783,7 +796,7 @@
       <header class="topbar glass-chrome">
         <div class="topbar-left">
           {#if scanning && scanProgress}
-            <span class="scan-status" title={scanProgress.currentPath || undefined}>
+            <span class="scan-status" data-tooltip={scanProgress.currentPath || undefined}>
               <span class="pulse" aria-hidden="true"></span>
               <span class="scan-text">
                 {formatScanPhase(scanProgress.phase)} · {scanProgress.foundProjects} projects
@@ -794,7 +807,7 @@
             </span>
           {:else if banner}
             <div class={['banner', `banner-${banner.tone}`]} role={banner.tone === 'error' ? 'alert' : 'status'}>
-              <span class="banner-text" title={banner.text}>{banner.text}</span>
+              <span class="banner-text" data-tooltip={banner.text}>{banner.text}</span>
               <button
                 type="button"
                 class="banner-close"
@@ -814,21 +827,23 @@
           {/if}
         </div>
         <div class="topbar-right">
-          <button type="button" class="btn btn-sm" onclick={addRootAndScan} disabled={scanning} title="Add folder to scan">
-            <Icon name="folderPlus" size={14} />
-            <span class="btn-label-hide-xs">Add folder</span>
-          </button>
+          <span class="tt-wrap" data-tooltip={scanning ? 'Wait for the current scan to finish before adding a folder.' : 'Add folder to scan'}>
+            <button type="button" class="btn btn-sm" onclick={addRootAndScan} disabled={scanning}>
+              <Icon name="folderPlus" size={14} />
+              <span class="btn-label-hide-xs">Add folder</span>
+            </button>
+          </span>
           {#if scanning}
             <button type="button" class="btn btn-sm" onclick={cancelScan}>
               <Icon name="stop" size={13} />
               <span>Cancel</span>
             </button>
           {:else}
-            <button type="button" class="btn btn-sm" onclick={() => startScan(false)} title="Incremental refresh (skips unchanged targets)">
+            <button type="button" class="btn btn-sm" onclick={() => startScan(false)} data-tooltip="Incremental refresh (skips unchanged targets)">
               <Icon name="scan" size={14} />
               <span>Scan</span>
             </button>
-            <button type="button" class="btn btn-ghost btn-sm" onclick={() => startScan(true)} title="Re-measure every project from disk">
+            <button type="button" class="btn btn-ghost btn-sm" onclick={() => startScan(true)} data-tooltip="Re-measure every project from disk">
               <Icon name="refreshAll" size={14} />
               <span class="btn-label-hide-sm">Full rescan</span>
             </button>
@@ -841,6 +856,7 @@
           <OverviewView
             {breakdown}
             {projects}
+            {cacheItems}
             onAddFolder={addRootAndScan}
             onFreeSpace={selectSafeItemsAndPreview}
             onOpenProject={openProject}
@@ -873,6 +889,7 @@
               onRefreshProject={refreshSingleProject}
               onOpenFolder={openFolderPath}
               onOpenTerminal={openTerminalPath}
+              onRunCommand={runProjectCommand}
               onOpenEditor={openEditorPath}
               onQuickCleanIncremental={previewSpecificItems}
               onRescue={(p) => (rescueProject = p)}
@@ -995,6 +1012,7 @@
   {/if}
 {/if}
   </div>
+  <TooltipHost />
 </div>
 
 <style>

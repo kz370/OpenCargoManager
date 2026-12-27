@@ -86,10 +86,12 @@
           bind:value={manualPath}
           onkeydown={(e) => e.key === 'Enter' && addManual()}
         />
-        <button type="button" class="btn" disabled={!manualPath.trim()} onclick={addManual}>
-          <Icon name="plus" size={14} />
-          <span>Add</span>
-        </button>
+        <span class="tt-wrap" data-tooltip={!manualPath.trim() ? 'Paste a folder path first.' : undefined}>
+          <button type="button" class="btn" disabled={!manualPath.trim()} onclick={addManual}>
+            <Icon name="plus" size={14} />
+            <span>Add</span>
+          </button>
+        </span>
       </div>
 
       {#if error}

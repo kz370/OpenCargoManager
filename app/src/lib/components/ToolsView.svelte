@@ -268,7 +268,7 @@
                 <button
                   type="button"
                   class={['btn', 'btn-sm', 'btn-icon-only', copiedId === 'mcp-url' && 'btn-copied']}
-                  title={copiedId === 'mcp-url' ? 'Copied' : 'Copy endpoint URL'}
+                  data-tooltip={copiedId === 'mcp-url' ? 'Copied' : 'Copy endpoint URL'}
                   aria-label="Copy MCP endpoint URL"
                   onclick={() => void copyText('mcp-url', mcp!.url)}
                 >
@@ -289,15 +289,17 @@
                   aria-label="MCP port"
                   onkeydown={(e) => e.key === 'Enter' && void saveMcp(mcp!.enabled)}
                 />
-                <button
-                  type="button"
-                  class="btn btn-sm"
-                  disabled={mcpBusy}
-                  onclick={() => void saveMcp(mcp!.enabled)}
-                >
-                  <Icon name="check" size={13} />
-                  <span>Save</span>
-                </button>
+                <span class="tt-wrap" data-tooltip={mcpBusy ? 'Updating MCP server…' : undefined}>
+                  <button
+                    type="button"
+                    class="btn btn-sm"
+                    disabled={mcpBusy}
+                    onclick={() => void saveMcp(mcp!.enabled)}
+                  >
+                    <Icon name="check" size={13} />
+                    <span>Save</span>
+                  </button>
+                </span>
               </div>
             </div>
           </div>
@@ -315,7 +317,7 @@
               <button
                 type="button"
                 class="btn btn-sm btn-icon-only"
-                title={revealToken ? 'Hide token' : 'Reveal token'}
+                data-tooltip={revealToken ? 'Hide token' : 'Reveal token'}
                 aria-label={revealToken ? 'Hide token' : 'Reveal token'}
                 onclick={() => (revealToken = !revealToken)}
               >
@@ -324,21 +326,23 @@
               <button
                 type="button"
                 class={['btn', 'btn-sm', 'btn-icon-only', copiedId === 'mcp-tok' && 'btn-copied']}
-                title={copiedId === 'mcp-tok' ? 'Copied' : 'Copy bearer token'}
+                data-tooltip={copiedId === 'mcp-tok' ? 'Copied' : 'Copy bearer token'}
                 aria-label="Copy MCP bearer token"
                 onclick={() => void copyText('mcp-tok', mcp!.token)}
               >
                 <Icon name={copiedId === 'mcp-tok' ? 'check' : 'copy'} size={14} />
               </button>
-              <button
-                type="button"
-                class="btn btn-sm"
-                disabled={mcpBusy}
-                onclick={() => void regenToken()}
-              >
-                <Icon name="refreshAll" size={13} />
-                <span>Regenerate</span>
-              </button>
+              <span class="tt-wrap" data-tooltip={mcpBusy ? 'Updating MCP server…' : undefined}>
+                <button
+                  type="button"
+                  class="btn btn-sm"
+                  disabled={mcpBusy}
+                  onclick={() => void regenToken()}
+                >
+                  <Icon name="refreshAll" size={13} />
+                  <span>Regenerate</span>
+                </button>
+              </span>
             </div>
           </div>
 
@@ -348,7 +352,7 @@
               <button
                 type="button"
                 class={['btn', 'btn-sm', 'btn-icon-only', copiedId === 'mcp-cfg' && 'btn-copied']}
-                title={copiedId === 'mcp-cfg' ? 'Copied' : 'Copy client config JSON'}
+                data-tooltip={copiedId === 'mcp-cfg' ? 'Copied' : 'Copy client config JSON'}
                 aria-label="Copy MCP client config JSON"
                 onclick={() => void copyText('mcp-cfg', realSnippet)}
               >
@@ -390,7 +394,7 @@
                     <button
                       type="button"
                       class={['btn', 'btn-sm', 'btn-icon-only', 'copy-btn', copiedId === entry.id && 'btn-copied']}
-                      title={copiedId === entry.id ? 'Copied' : 'Copy command'}
+                      data-tooltip={copiedId === entry.id ? 'Copied' : 'Copy command'}
                       aria-label={copiedId === entry.id ? `Copied ${entry.cmd}` : `Copy command ${entry.cmd}`}
                       onclick={() => void copyText(entry.id, entry.cmd)}
                     >

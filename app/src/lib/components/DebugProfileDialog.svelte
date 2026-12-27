@@ -161,7 +161,7 @@
       {:else if preview}
         <div class="file-row">
           <span class="muted tiny uppercase">Target file</span>
-          <span class="mono tiny file-path" title={preview.filePath}>{preview.filePath}</span>
+          <span class="mono tiny file-path" data-tooltip={preview.filePath}>{preview.filePath}</span>
           {#if preview.isGlobal}
             <span class="tag tag-accent">Overrides Cargo.toml</span>
           {/if}
@@ -229,27 +229,42 @@
           <span>Done</span>
         </button>
       {:else}
-        <button type="button" class="btn" data-focus-initial disabled={busy} onclick={onClose}>
-          <Icon name="x" size={14} />
-          <span>Cancel</span>
-        </button>
-        <button
-          type="button"
-          class="btn btn-primary"
-          disabled={loading || busy || !preview || !preview.hasChanges}
-          onclick={() => void confirmAction()}
+        <span class="tt-wrap" data-tooltip={busy ? 'Writing changes to disk…' : undefined}>
+          <button type="button" class="btn" data-focus-initial disabled={busy} onclick={onClose}>
+            <Icon name="x" size={14} />
+            <span>Cancel</span>
+          </button>
+        </span>
+        <span
+          class="tt-wrap"
+          data-tooltip={loading
+            ? 'Loading preview…'
+            : busy
+              ? 'Writing changes to disk…'
+              : !preview
+                ? 'No preview available yet.'
+                : !preview.hasChanges
+                  ? 'Already matches this preset — no changes to apply.'
+                  : undefined}
         >
-          <Icon name="check" size={14} />
-          <span>
-            {#if busy}
-              Writing…
-            {:else if mode === 'restore'}
-              Confirm restore
-            {:else}
-              Apply {preset === 'balanced' ? 'Balanced' : 'Smallest'}
-            {/if}
-          </span>
-        </button>
+          <button
+            type="button"
+            class="btn btn-primary"
+            disabled={loading || busy || !preview || !preview.hasChanges}
+            onclick={() => void confirmAction()}
+          >
+            <Icon name="check" size={14} />
+            <span>
+              {#if busy}
+                Writing…
+              {:else if mode === 'restore'}
+                Confirm restore
+              {:else}
+                Apply {preset === 'balanced' ? 'Balanced' : 'Smallest'}
+              {/if}
+            </span>
+          </button>
+        </span>
       {/if}
     </div>
   </div>

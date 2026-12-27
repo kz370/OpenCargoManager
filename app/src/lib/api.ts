@@ -67,6 +67,22 @@ export const api = {
   saveEditors: (editors: EditorEntry[]) => invoke<EditorEntry[]>('save_editors', { editors }),
   openFolder: (path: string) => invoke<void>('open_folder', { path }),
   openInTerminal: (path: string) => invoke<void>('open_in_terminal', { path }),
+  runProjectCommand: (
+    path: string,
+    commandId:
+      | 'tauri_dev'
+      | 'tauri_build'
+      | 'cargo_check'
+      | 'cargo_build'
+      | 'cargo_build_release'
+      | 'cargo_run'
+      | 'cargo_test'
+      | 'cargo_clippy'
+      | 'cargo_update'
+      | 'cargo_clean'
+      | 'cargo_rebuild'
+      | 'cargo_rebuild_release'
+  ) => invoke<string>('run_project_command', { path, commandId }),
   openInEditor: (editorId: string, path: string) =>
     invoke<void>('open_in_editor', { editorId, path }),
   evaluateRules: () => invoke<RuleReport>('evaluate_rules'),

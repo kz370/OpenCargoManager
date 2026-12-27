@@ -75,10 +75,12 @@
           All automatic cleaning is off by default and routes through the same preview &amp; safety checks as manual cleaning.
         </p>
       </div>
-      <button type="button" class="btn btn-primary" disabled={loadingDryRun} onclick={runDryRun}>
-        <Icon name="eye" size={14} />
-        <span>{loadingDryRun ? 'Checking…' : 'Dry-run rules'}</span>
-      </button>
+      <span class="tt-wrap" data-tooltip={loadingDryRun ? 'Evaluating rules…' : undefined}>
+        <button type="button" class="btn btn-primary" disabled={loadingDryRun} onclick={runDryRun}>
+          <Icon name="eye" size={14} />
+          <span>{loadingDryRun ? 'Checking…' : 'Dry-run rules'}</span>
+        </button>
+      </span>
     </div>
 
     {#if error}
@@ -186,10 +188,12 @@
             bind:value={draft.sizeLimitDefaultGb}
           />
         </label>
-        <button type="button" class="btn" disabled={saving} onclick={() => saveAndEvaluate(draft)}>
-          <Icon name="check" size={14} />
-          <span>{saving ? 'Saving…' : 'Save rules'}</span>
-        </button>
+        <span class="tt-wrap" data-tooltip={saving ? 'Saving rule settings…' : undefined}>
+          <button type="button" class="btn" disabled={saving} onclick={() => saveAndEvaluate(draft)}>
+            <Icon name="check" size={14} />
+            <span>{saving ? 'Saving…' : 'Save rules'}</span>
+          </button>
+        </span>
       </div>
     </section>
 

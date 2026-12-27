@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { DiskUsageBreakdown, ProjectRecord } from '../types';
+  import type { DiskUsageBreakdown, Item, ProjectRecord } from '../types';
   import { formatBytes, formatRelativeTime } from '../format';
   import DiskStrip from './DiskStrip.svelte';
   import SafetyBadge from './SafetyBadge.svelte';
@@ -8,6 +8,7 @@
   let {
     breakdown,
     projects,
+    cacheItems = [],
     onAddFolder,
     onFreeSpace,
     onOpenProject,
@@ -15,6 +16,7 @@
   }: {
     breakdown: DiskUsageBreakdown;
     projects: ProjectRecord[];
+    cacheItems?: Item[];
     onAddFolder: () => void;
     onFreeSpace: () => void;
     onOpenProject: (project: ProjectRecord) => void;
@@ -23,21 +25,21 @@
 
   const withOutput = $derived(projects.filter((p) => p.totalBytes > 0));
   const cleanCount = $derived(projects.length - withOutput.length);
-  const busySafeBytes = $derived(
-    projects.reduce(
-      (sum, p) =>
-        sum +
-        p.items
-          .filter((i) => i.safety === 'safe' && i.inUse)
-          .reduce((s, i) => s + i.bytes, 0),
-      0
-    )
+  const busySafeItems = $derived([
+    ...projects.flatMap((p) => p.items.filter((i) => i.safety === 'safe' && i.inUse)),
+    ...cacheItems.filter((i) => i.safety === 'safe' && i.inUse),
+  ]);
+  const busySafeBytes = $derived(busySafeItems.reduce((sum, i) => sum + i.bytes, 0));
+  const busySafeReasons = $derived(
+    [...new Set(busySafeItems.map((i) => i.inUseReason?.trim()).filter((r): r is string => Boolean(r)))]
   );
   const freeDisabledReason = $derived(
     breakdown.safeBytes > 0
       ? ''
       : busySafeBytes > 0
-        ? `${formatBytes(busySafeBytes)} of safe items are currently in use (active build or running executable).`
+        ? busySafeReasons.length === 1
+          ? `${formatBytes(busySafeBytes)} of safe items are in use: ${busySafeReasons[0]}`
+          : `${formatBytes(busySafeBytes)} of safe items are currently in use (active build or running executable).`
         : 'No safe items available to clean right now.'
   );
   const biggest = $derived(
@@ -65,16 +67,20 @@
           </div>
         </div>
         <div class="hero-actions">
-          <button
-            type="button"
-            class="btn btn-primary"
-            disabled={breakdown.safeBytes === 0}
-            title={freeDisabledReason || `Clean ${formatBytes(breakdown.safeBytes)} of safe items`}
-            onclick={onFreeSpace}
+          <span
+            class="tt-wrap"
+            data-tooltip={freeDisabledReason || `Clean ${formatBytes(breakdown.safeBytes)} of safe items`}
           >
-            <Icon name="clean" size={14} />
-            <span>Free safe space</span>
-          </button>
+            <button
+              type="button"
+              class="btn btn-primary"
+              disabled={breakdown.safeBytes === 0}
+              onclick={onFreeSpace}
+            >
+              <Icon name="clean" size={14} />
+              <span>Free safe space</span>
+            </button>
+          </span>
         </div>
       </div>
 

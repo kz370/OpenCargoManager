@@ -37,7 +37,8 @@
     | 'code'
     | 'sun'
     | 'moon'
-    | 'monitor';
+    | 'monitor'
+    | 'play';
 
   let { name, size = 14 }: { name: IconName; size?: number } = $props();
 </script>
@@ -161,5 +162,7 @@
   {:else if name === 'monitor'}
     <rect x="2" y="2.8" width="12" height="8.2" rx="1.2" />
     <path d="M5.5 13.2h5M8 11v2.2" />
+  {:else if name === 'play'}
+    <path d="M4.2 2.8l8.8 5.2-8.8 5.2V2.8z" />
   {/if}
 </svg>

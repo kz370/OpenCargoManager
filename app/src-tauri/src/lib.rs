@@ -595,6 +595,119 @@ async fn open_in_terminal(path: String) -> Result<(), String> {
     .map_err(map_err)?
 }
 
+fn detect_tauri_runner(app_root: &std::path::Path, action: &str) -> &'static str {
+    if app_root.join("pnpm-lock.yaml").is_file() {
+        if action == "dev" {
+            "pnpm tauri dev"
+        } else {
+            "pnpm tauri build"
+        }
+    } else if app_root.join("yarn.lock").is_file() {
+        if action == "dev" {
+            "yarn tauri dev"
+        } else {
+            "yarn tauri build"
+        }
+    } else if app_root.join("bun.lock").is_file() || app_root.join("bun.lockb").is_file() {
+        if action == "dev" {
+            "bunx tauri dev"
+        } else {
+            "bunx tauri build"
+        }
+    } else if app_root.join("package-lock.json").is_file()
+        || app_root.join("package.json").is_file()
+    {
+        if action == "dev" {
+            "npm run tauri dev"
+        } else {
+            "npm run tauri build"
+        }
+    } else if action == "dev" {
+        "cargo tauri dev"
+    } else {
+        "cargo tauri build"
+    }
+}
+
+fn spawn_terminal_command(cwd: &std::path::Path, cmd_str: &str) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        if ocm_core::engine::command_exists("wt.exe") {
+            std::process::Command::new("wt.exe")
+                .args(["-d"])
+                .arg(cwd)
+                .args(["--", "cmd.exe", "/K", cmd_str])
+                .spawn()
+                .map_err(map_err)?;
+        } else {
+            use std::os::windows::process::CommandExt;
+            const CREATE_NEW_CONSOLE: u32 = 0x0000_0010;
+            std::process::Command::new("cmd.exe")
+                .args(["/K", cmd_str])
+                .current_dir(cwd)
+                .creation_flags(CREATE_NEW_CONSOLE)
+                .spawn()
+                .map_err(map_err)?;
+        }
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let escaped_dir = cwd.to_string_lossy().replace('\'', "'\\''");
+        let script = format!(
+            "tell application \"Terminal\" to do script \"cd '{}' && {}\"",
+            escaped_dir, cmd_str
+        );
+        std::process::Command::new("osascript")
+            .args(["-e", &script])
+            .spawn()
+            .map_err(map_err)?;
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        let sh_cmd = format!("{}; exec sh", cmd_str);
+        std::process::Command::new("x-terminal-emulator")
+            .args(["-e", "sh", "-c", &sh_cmd])
+            .current_dir(cwd)
+            .spawn()
+            .map_err(map_err)?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+async fn run_project_command(path: String, command_id: String) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let target = ocm_core::safety::canonical_clean(&PathBuf::from(&path)).map_err(map_err)?;
+        if !target.is_dir() {
+            return Err("Project folder does not exist.".into());
+        }
+        let is_cargo = command_id.starts_with("cargo_");
+        if is_cargo && !target.join("Cargo.toml").is_file() {
+            return Err("No Cargo.toml found in this project folder.".into());
+        }
+        // Strict allowlist: never execute arbitrary command strings from the UI.
+        let cmd_str = match command_id.as_str() {
+            "tauri_dev" => detect_tauri_runner(&target, "dev"),
+            "tauri_build" => detect_tauri_runner(&target, "build"),
+            "cargo_check" => "cargo check",
+            "cargo_build" => "cargo build",
+            "cargo_build_release" => "cargo build --release",
+            "cargo_run" => "cargo run",
+            "cargo_test" => "cargo test",
+            "cargo_clippy" => "cargo clippy --all-targets",
+            "cargo_update" => "cargo update",
+            "cargo_clean" => "cargo clean",
+            "cargo_rebuild" => "cargo clean && cargo build",
+            "cargo_rebuild_release" => "cargo clean && cargo build --release",
+            _ => return Err("Unsupported project command.".into()),
+        };
+        spawn_terminal_command(&target, cmd_str)?;
+        Ok(cmd_str.to_string())
+    })
+    .await
+    .map_err(map_err)?
+}
+
 #[tauri::command]
 async fn open_in_editor(
     state: State<'_, AppState>,
@@ -1077,6 +1190,7 @@ pub fn run() {
             save_editors,
             open_folder,
             open_in_terminal,
+            run_project_command,
             open_in_editor,
             refresh_project,
             evaluate_rules,

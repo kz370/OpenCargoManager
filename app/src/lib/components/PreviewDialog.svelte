@@ -172,7 +172,7 @@
                 <strong>{w.blocking ? 'Blocked:' : 'Note:'}</strong>
                 <span> {w.message}</span>
               </div>
-              <div class="mono muted warn-path" title={w.path}>{w.path}</div>
+              <div class="mono muted warn-path" data-tooltip={w.path}>{w.path}</div>
             </div>
             {#if w.rescueProj && onRescueProject && !running}
               <button
@@ -195,7 +195,7 @@
           <div class="group-header">
             <div class="group-title-col">
               <span class="group-title">{group.title}</span>
-              <span class="mono muted tiny group-sub" title={group.subtitle}>{group.subtitle}</span>
+              <span class="mono muted tiny group-sub" data-tooltip={group.subtitle}>{group.subtitle}</span>
             </div>
             <div class="group-meta">
               <span class="muted tiny">{group.items.length} item(s)</span>
@@ -207,7 +207,7 @@
             {#each group.items as item (item.id)}
               <div class={['item-row', blockedIds.has(item.id) && !statusMap.get(item.id) && 'blocked']}>
                 <div class="item-path-col">
-                  <span class="mono item-path" title={item.path}>
+                  <span class="mono item-path" data-tooltip={item.path}>
                     {relativePath(item.path, group.baseDir)}
                   </span>
                   {#if (running || summary) && statusMap.get(item.id) && statusMap.get(item.id)!.status !== 'deleted' && statusMap.get(item.id)!.message}
@@ -221,7 +221,7 @@
                 {#if running || summary}
                   <div class="item-result-col">
                     {#if statusMap.get(item.id)}
-                      <span class="status status-{statusMap.get(item.id)!.status}" title={statusMap.get(item.id)!.message}>
+                      <span class="status status-{statusMap.get(item.id)!.status}" data-tooltip={statusMap.get(item.id)!.message}>
                         {statusMap.get(item.id)!.status}
                       </span>
                     {:else}
@@ -249,27 +249,38 @@
             <span>Done</span>
           </button>
         {:else}
-          <button type="button" class="btn" data-focus-initial disabled={running} onclick={onClose}>
-            <Icon name="x" size={14} />
-            <span>Cancel</span>
-          </button>
-          <button
-            type="button"
-            class="btn btn-danger"
-            disabled={running || plan.deletableBytes === 0}
-            onclick={() => onConfirm(plan.id)}
+          <span class="tt-wrap" data-tooltip={running ? 'Wait for deletion to finish before closing.' : undefined}>
+            <button type="button" class="btn" data-focus-initial disabled={running} onclick={onClose}>
+              <Icon name="x" size={14} />
+              <span>Cancel</span>
+            </button>
+          </span>
+          <span
+            class="tt-wrap"
+            data-tooltip={running
+              ? 'Deletion is currently in progress.'
+              : plan.deletableBytes === 0
+                ? 'Nothing deletable remains in this plan.'
+                : undefined}
           >
-            <Icon name="trash" size={14} />
-            <span>
-              {#if running}
-                Deleting…
-              {:else if isPermanent}
-                Delete {formatBytes(plan.deletableBytes)}
-              {:else}
-                Move {formatBytes(plan.deletableBytes)} to Trash
-              {/if}
-            </span>
-          </button>
+            <button
+              type="button"
+              class="btn btn-danger"
+              disabled={running || plan.deletableBytes === 0}
+              onclick={() => onConfirm(plan.id)}
+            >
+              <Icon name="trash" size={14} />
+              <span>
+                {#if running}
+                  Deleting…
+                {:else if isPermanent}
+                  Delete {formatBytes(plan.deletableBytes)}
+                {:else}
+                  Move {formatBytes(plan.deletableBytes)} to Trash
+                {/if}
+              </span>
+            </button>
+          </span>
         {/if}
       </div>
     </div>

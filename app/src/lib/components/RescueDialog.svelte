@@ -88,7 +88,7 @@
           <div class="art-row">
             <div class="art-info">
               <div class="art-name mono">{art.name}</div>
-              <div class="muted mono tiny art-path" title={art.path}>{art.path}</div>
+              <div class="muted mono tiny art-path" data-tooltip={art.path}>{art.path}</div>
             </div>
             <span class="num">{formatBytes(art.bytes)}</span>
           </div>
@@ -140,10 +140,19 @@
           <Icon name="x" size={14} />
           <span>Cancel</span>
         </button>
-        <button type="button" class="btn btn-primary" disabled={busy || !dest.trim()} onclick={runRescue}>
-          <Icon name="copy" size={14} />
-          <span>{busy ? 'Copying…' : `Copy ${project.artifacts.length} files`}</span>
-        </button>
+        <span
+          class="tt-wrap"
+          data-tooltip={busy
+            ? 'Copying files…'
+            : !dest.trim()
+              ? 'Enter a destination folder first.'
+              : undefined}
+        >
+          <button type="button" class="btn btn-primary" disabled={busy || !dest.trim()} onclick={runRescue}>
+            <Icon name="copy" size={14} />
+            <span>{busy ? 'Copying…' : `Copy ${project.artifacts.length} files`}</span>
+          </button>
+        </span>
       {/if}
     </div>
   </div>

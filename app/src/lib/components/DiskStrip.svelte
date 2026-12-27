@@ -32,7 +32,7 @@
             type="button"
             class={['seg', hoveredKey !== null && hoveredKey !== seg.key && 'dimmed']}
             style="width: {Math.max(seg.pct, 0.8)}%; background: {seg.color};"
-            title="{seg.label}: {formatBytes(seg.bytes)} ({seg.pct.toFixed(1)}%)"
+            data-tooltip="{seg.label}: {formatBytes(seg.bytes)} ({seg.pct.toFixed(1)}%)"
             aria-label="{seg.label}: {formatBytes(seg.bytes)}"
             onmouseenter={() => (hoveredKey = seg.key)}
             onmouseleave={() => (hoveredKey = null)}

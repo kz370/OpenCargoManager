@@ -268,10 +268,12 @@
         bind:value={newRoot}
         onkeydown={(e) => e.key === 'Enter' && submitRoot()}
       />
-      <button type="button" class="btn" disabled={!newRoot.trim()} onclick={submitRoot}>
-        <Icon name="plus" size={14} />
-        <span>Add</span>
-      </button>
+      <span class="tt-wrap" data-tooltip={!newRoot.trim() ? 'Enter a folder path first.' : undefined}>
+        <button type="button" class="btn" disabled={!newRoot.trim()} onclick={submitRoot}>
+          <Icon name="plus" size={14} />
+          <span>Add</span>
+        </button>
+      </span>
     </div>
 
     {#if roots.length === 0}
@@ -292,7 +294,7 @@
               <button
                 type="button"
                 class="btn btn-ghost btn-sm"
-                title="Scan only this folder"
+                data-tooltip="Scan only this folder"
                 onclick={() => onScanRoot(root.path)}
               >
                 <Icon name="scan" size={13} />
@@ -325,10 +327,12 @@
         bind:value={newPattern}
         onkeydown={(e) => e.key === 'Enter' && submitPattern()}
       />
-      <button type="button" class="btn" disabled={!newPattern.trim()} onclick={submitPattern}>
-        <Icon name="plus" size={14} />
-        <span>Add</span>
-      </button>
+      <span class="tt-wrap" data-tooltip={!newPattern.trim() ? 'Enter a glob pattern first.' : undefined}>
+        <button type="button" class="btn" disabled={!newPattern.trim()} onclick={submitPattern}>
+          <Icon name="plus" size={14} />
+          <span>Add</span>
+        </button>
+      </span>
     </div>
 
     {#if exclusions.length === 0}
@@ -433,15 +437,22 @@
         bind:value={customEdArgs}
         onkeydown={(e) => e.key === 'Enter' && void addCustomEditor()}
       />
-      <button
-        type="button"
-        class="btn"
-        disabled={!customEdName.trim() || !customEdCmd.trim()}
-        onclick={() => void addCustomEditor()}
+      <span
+        class="tt-wrap"
+        data-tooltip={!customEdName.trim() || !customEdCmd.trim()
+          ? 'Enter both an editor name and command or path first.'
+          : undefined}
       >
-        <Icon name="plus" size={14} />
-        <span>Add</span>
-      </button>
+        <button
+          type="button"
+          class="btn"
+          disabled={!customEdName.trim() || !customEdCmd.trim()}
+          onclick={() => void addCustomEditor()}
+        >
+          <Icon name="plus" size={14} />
+          <span>Add</span>
+        </button>
+      </span>
     </div>
   </section>
 

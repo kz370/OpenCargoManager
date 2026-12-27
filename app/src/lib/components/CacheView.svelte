@@ -51,6 +51,13 @@
                 (item.safety === 'keep' || item.inUse) && 'disabled',
                 selectedItemIds.has(item.id) && 'checked',
               ]}
+              data-tooltip={item.inUse
+                ? item.inUseReason
+                  ? `In use: ${item.inUseReason}`
+                  : 'Currently in use by an active build or running executable.'
+                : item.safety === 'keep'
+                  ? 'Protected — never deletable.'
+                  : undefined}
               onclick={() => {
                 if (item.safety !== 'keep' && !item.inUse) onToggleItem(item);
               }}
@@ -94,7 +101,7 @@
         <h2 class="section-title">Protected &amp; unrecognized (never deletable)</h2>
         <div class="card list">
           {#each protectedItems as item (item.id)}
-            <div class="row locked">
+            <div class="row locked" data-tooltip="Protected — never deletable.">
               <Checkbox checked={false} disabled ariaLabel="Protected item cannot be selected" />
               <div class="row-body">
                 <div class="row-top">

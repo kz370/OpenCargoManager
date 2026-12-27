@@ -31,7 +31,7 @@
       <button
         type="button"
         class={['nav-item', active === item.id && 'active']}
-        title={compact ? item.label : undefined}
+        data-tooltip={compact ? item.label : undefined}
         aria-current={active === item.id ? 'page' : undefined}
         onclick={() => onSelect(item.id)}
       >

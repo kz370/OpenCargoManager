@@ -108,7 +108,7 @@
   {:else}
     <div class="header">
       <div class="title-row">
-        <h2 class="title" title={project.name}>{project.name}</h2>
+        <h2 class="title" data-tooltip={project.name}>{project.name}</h2>
         <button type="button" class="btn btn-ghost btn-sm btn-icon-only" onclick={onClose} aria-label="Close detail panel">
           <Icon name="x" size={14} />
         </button>
@@ -189,12 +189,12 @@
       <h3 class="section-title">Paths</h3>
       <div class="path-block">
         <span class="path-label muted">Target</span>
-        <div class="mono path-val" title={project.targetPath}>{project.targetPath}</div>
+        <div class="mono path-val" data-tooltip={project.targetPath}>{project.targetPath}</div>
       </div>
       {#if !project.isOrphan}
         <div class="path-block">
           <span class="path-label muted">Project</span>
-          <div class="mono path-val" title={project.rootPath}>{project.rootPath}</div>
+          <div class="mono path-val" data-tooltip={project.rootPath}>{project.rootPath}</div>
         </div>
       {/if}
       {#if project.sharedProjects.length > 1}
@@ -227,6 +227,13 @@
                 selectedItemIds.has(item.id) && 'checked',
                 item.kind === 'incremental' && 'indent',
               ]}
+              data-tooltip={item.inUse
+                ? item.inUseReason
+                  ? `In use: ${item.inUseReason}`
+                  : 'Currently in use by an active build or running executable.'
+                : item.safety === 'keep'
+                  ? 'Protected — never deletable.'
+                  : undefined}
               onclick={() => {
                 if (item.safety !== 'keep' && !item.inUse) onToggleItem(item);
               }}
@@ -260,7 +267,7 @@
         <div class="artifact-list">
           {#each project.artifacts as art (art.path)}
             <div class="artifact-row">
-              <span class="mono art-name" title={art.path}>{art.name}</span>
+              <span class="mono art-name" data-tooltip={art.path}>{art.name}</span>
               <span class="num muted">{formatBytes(art.bytes)}</span>
             </div>
           {/each}
