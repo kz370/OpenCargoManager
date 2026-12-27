@@ -87,7 +87,8 @@
   let tableWrapEl = $state<HTMLDivElement | null>(null);
   let selectedProjectIds = $state<Set<number>>(new Set());
   let anchorProjectId = $state<number | null>(null);
-  let ctxMenu = $state<{ proj: ProjectRecord; x: number; y: number; multi: boolean } | null>(null);
+  let ctxMenu = $state<{ proj: ProjectRecord; x: number; y: number; multi: boolean; flipSub: boolean } | null>(null);
+  let openSubmenu = $state<'editor' | 'clean' | null>(null);
 
   const hasActiveFilters = $derived(
     query.trim().length > 0 || safetyFilter !== 'all' || typeFilter !== 'all'
@@ -179,14 +180,6 @@
       });
     }
     closeMenu();
-  }
-
-  function incrementalIdsForMany(targets: ProjectRecord[]): number[] {
-    const ids: number[] = [];
-    for (const p of targets) {
-      for (const id of incrementalIdsFor(p)) ids.push(id);
-    }
-    return ids;
   }
 
   function selectCleanupForMany(targets: ProjectRecord[]) {
@@ -327,6 +320,9 @@
   const selectedProjects = $derived(
     orderedRows.filter((p) => selectedProjectIds.has(p.id))
   );
+  const ctxCleanOpts = $derived(
+    ctxMenu ? cleanOptionsFor(ctxMenu.multi ? selectedProjects : [ctxMenu.proj]) : []
+  );
   const allVisibleSelected = $derived(
     filtered.length > 0 && filtered.every((p) => selectedProjectIds.has(p.id))
   );
@@ -375,10 +371,37 @@
     }
   }
 
-  function incrementalIdsFor(p: ProjectRecord): number[] {
-    return p.items
-      .filter((i) => i.kind === 'incremental' && i.safety !== 'keep' && !i.inUse)
-      .map((i) => i.id);
+  type CleanOption = { key: string; label: string; ids: number[]; bytes: number; accent?: boolean };
+
+  function dedupBytes(items: Item[]): number {
+    const sorted = [...items].sort((a, b) => a.path.length - b.path.length);
+    const chosen: Item[] = [];
+    let bytes = 0;
+    for (const it of sorted) {
+      const sep = it.path.includes('\\') ? '\\' : '/';
+      const covered = chosen.some(
+        (p) => it.path === p.path || it.path.startsWith(p.path.endsWith(sep) ? p.path : p.path + sep)
+      );
+      if (!covered) {
+        chosen.push(it);
+        bytes += it.bytes;
+      }
+    }
+    return bytes;
+  }
+
+  function cleanOptionsFor(targets: ProjectRecord[]): CleanOption[] {
+    const allItems = targets.flatMap((p) => p.items.filter((i) => i.safety !== 'keep' && !i.inUse));
+    const inc = allItems.filter((i) => i.kind === 'incremental');
+    const debug = allItems.filter((i) => i.profile === 'debug' && i.kind !== 'incremental');
+    const release = allItems.filter((i) => i.profile === 'release');
+    const all = allItems;
+    return [
+      { key: 'inc', label: 'Incremental cache', ids: inc.map((i) => i.id), bytes: dedupBytes(inc), accent: true },
+      { key: 'debug', label: 'Debug builds', ids: debug.map((i) => i.id), bytes: dedupBytes(debug) },
+      { key: 'release', label: 'Release builds', ids: release.map((i) => i.id), bytes: dedupBytes(release) },
+      { key: 'all', label: 'All deletable outputs', ids: all.map((i) => i.id), bytes: dedupBytes(all) },
+    ];
   }
 
   function openContextMenu(e: MouseEvent, proj: ProjectRecord) {
@@ -390,15 +413,18 @@
       anchorProjectId = proj.id;
       onSelectProject(proj);
     }
-    const menuW = 244;
-    const menuH = isMulti ? 330 : 440;
+    const menuW = 240;
+    const menuH = isMulti ? 310 : 390;
     const x = Math.min(e.clientX, Math.max(8, window.innerWidth - menuW - 8));
     const y = Math.min(e.clientY, Math.max(8, window.innerHeight - menuH - 8));
-    ctxMenu = { proj, x, y, multi: isMulti };
+    const flipSub = x + menuW + 250 > window.innerWidth;
+    openSubmenu = null;
+    ctxMenu = { proj, x, y, multi: isMulti, flipSub };
   }
 
   function closeMenu() {
     ctxMenu = null;
+    openSubmenu = null;
   }
 
   function patchSetting(proj: ProjectRecord, patch: Partial<ProjectSettings>) {
@@ -745,19 +771,45 @@
   >
     {#if ctxMenu.multi}
       <div class="ctx-header">{selectedProjects.length} projects selected</div>
-      {#if onQuickCleanIncremental && incrementalIdsForMany(selectedProjects).length > 0}
-        <button
-          type="button"
-          class="ctx-item ctx-accent"
-          role="menuitem"
-          onclick={() => {
-            onQuickCleanIncremental(incrementalIdsForMany(selectedProjects));
-            closeMenu();
-          }}
+      {#if onQuickCleanIncremental}
+        <div
+          class="ctx-sub-wrap"
+          role="none"
+          onmouseenter={() => (openSubmenu = 'clean')}
+          onmouseleave={() => openSubmenu === 'clean' && (openSubmenu = null)}
         >
-          <Icon name="sparkle" size={14} />
-          <span>Quick clean incremental ({incrementalIdsForMany(selectedProjects).length})</span>
-        </button>
+          <button
+            type="button"
+            class="ctx-item ctx-accent ctx-has-sub"
+            role="menuitem"
+            aria-haspopup="menu"
+            aria-expanded={openSubmenu === 'clean'}
+            onclick={() => (openSubmenu = openSubmenu === 'clean' ? null : 'clean')}
+          >
+            <Icon name="clean" size={14} />
+            <span class="ctx-text">Clean ({selectedProjects.length})</span>
+            <Icon name="chevronRight" size={13} />
+          </button>
+          {#if openSubmenu === 'clean'}
+            <div class={['ctx-submenu', ctxMenu.flipSub && 'flip']} role="menu">
+              {#each ctxCleanOpts as opt (opt.key)}
+                <button
+                  type="button"
+                  class={['ctx-item', opt.accent && opt.ids.length > 0 && 'ctx-accent']}
+                  role="menuitem"
+                  disabled={opt.ids.length === 0}
+                  onclick={() => {
+                    onQuickCleanIncremental(opt.ids);
+                    closeMenu();
+                  }}
+                >
+                  <span class="ctx-text">{opt.label}</span>
+                  <span class="ctx-meta num">{opt.ids.length > 0 ? formatBytes(opt.bytes) : '0 B'}</span>
+                </button>
+              {/each}
+            </div>
+          {/if}
+        </div>
       {/if}
       <button
         type="button"
@@ -871,38 +923,103 @@
         <span>Open in terminal</span>
       </button>
     {/if}
-    {#if !ctxMenu.proj.isOrphan && onOpenEditor && visibleEditors.length > 0}
-      <div class="ctx-sep"></div>
-      <div class="ctx-label">Open with editor</div>
-      {#each visibleEditors as ed (ed.id)}
+    {#if !ctxMenu.proj.isOrphan && onOpenEditor && (visibleEditors.length > 0 || onManageEditors)}
+      <div
+        class="ctx-sub-wrap"
+        role="none"
+        onmouseenter={() => (openSubmenu = 'editor')}
+        onmouseleave={() => openSubmenu === 'editor' && (openSubmenu = null)}
+      >
         <button
           type="button"
-          class="ctx-item"
+          class="ctx-item ctx-has-sub"
           role="menuitem"
-          onclick={() => {
-            void onOpenEditor(ed.id, projectOpenRoot(ctxMenu!.proj.rootPath, ctxMenu!.proj.isTauri));
-            closeMenu();
-          }}
+          aria-haspopup="menu"
+          aria-expanded={openSubmenu === 'editor'}
+          onclick={() => (openSubmenu = openSubmenu === 'editor' ? null : 'editor')}
         >
           <Icon name="code" size={14} />
-          <span>{ed.name}</span>
+          <span class="ctx-text">Open with editor</span>
+          <Icon name="chevronRight" size={13} />
         </button>
-      {/each}
+        {#if openSubmenu === 'editor'}
+          <div class={['ctx-submenu', ctxMenu.flipSub && 'flip']} role="menu">
+            {#each visibleEditors as ed (ed.id)}
+              <button
+                type="button"
+                class="ctx-item"
+                role="menuitem"
+                onclick={() => {
+                  void onOpenEditor(ed.id, projectOpenRoot(ctxMenu!.proj.rootPath, ctxMenu!.proj.isTauri));
+                  closeMenu();
+                }}
+              >
+                <Icon name="code" size={14} />
+                <span>{ed.name}</span>
+              </button>
+            {/each}
+            {#if visibleEditors.length === 0}
+              <div class="ctx-empty muted">No editors detected</div>
+            {/if}
+            {#if onManageEditors}
+              <div class="ctx-sep"></div>
+              <button
+                type="button"
+                class="ctx-item"
+                role="menuitem"
+                onclick={() => {
+                  onManageEditors();
+                  closeMenu();
+                }}
+              >
+                <Icon name="settings" size={14} />
+                <span>Customize editors…</span>
+              </button>
+            {/if}
+          </div>
+        {/if}
+      </div>
     {/if}
     <div class="ctx-sep"></div>
-    {#if onQuickCleanIncremental && incrementalIdsFor(ctxMenu.proj).length > 0}
-      <button
-        type="button"
-        class="ctx-item ctx-accent"
-        role="menuitem"
-        onclick={() => {
-          onQuickCleanIncremental(incrementalIdsFor(ctxMenu!.proj));
-          closeMenu();
-        }}
+    {#if onQuickCleanIncremental}
+      <div
+        class="ctx-sub-wrap"
+        role="none"
+        onmouseenter={() => (openSubmenu = 'clean')}
+        onmouseleave={() => openSubmenu === 'clean' && (openSubmenu = null)}
       >
-        <Icon name="sparkle" size={14} />
-        <span>Quick clean incremental</span>
-      </button>
+        <button
+          type="button"
+          class="ctx-item ctx-accent ctx-has-sub"
+          role="menuitem"
+          aria-haspopup="menu"
+          aria-expanded={openSubmenu === 'clean'}
+          onclick={() => (openSubmenu = openSubmenu === 'clean' ? null : 'clean')}
+        >
+          <Icon name="clean" size={14} />
+          <span class="ctx-text">Clean</span>
+          <Icon name="chevronRight" size={13} />
+        </button>
+        {#if openSubmenu === 'clean'}
+          <div class={['ctx-submenu', ctxMenu.flipSub && 'flip']} role="menu">
+            {#each ctxCleanOpts as opt (opt.key)}
+              <button
+                type="button"
+                class={['ctx-item', opt.accent && opt.ids.length > 0 && 'ctx-accent']}
+                role="menuitem"
+                disabled={opt.ids.length === 0}
+                onclick={() => {
+                  onQuickCleanIncremental(opt.ids);
+                  closeMenu();
+                }}
+              >
+                <span class="ctx-text">{opt.label}</span>
+                <span class="ctx-meta num">{opt.ids.length > 0 ? formatBytes(opt.bytes) : '0 B'}</span>
+              </button>
+            {/each}
+          </div>
+        {/if}
+      </div>
     {/if}
     <button
       type="button"
@@ -1359,17 +1476,56 @@
     background: var(--line-subtle);
   }
 
-  .ctx-label {
-    padding: 3px 10px 2px;
-    font-size: var(--text-xs);
-    font-weight: 600;
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
-    color: var(--muted);
-  }
-
   .ctx-accent {
     color: var(--accent);
+  }
+
+  .ctx-sub-wrap {
+    position: relative;
+  }
+
+  .ctx-has-sub .ctx-text {
+    flex: 1;
+  }
+
+  .ctx-text {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .ctx-meta {
+    font-size: var(--text-xs);
+    color: var(--muted);
+    margin-left: var(--space-2);
+  }
+
+  .ctx-submenu {
+    position: absolute;
+    top: -6px;
+    left: calc(100% + 4px);
+    min-width: 230px;
+    padding: 6px;
+    border-radius: var(--radius-md);
+    background: var(--surface-solid);
+    border: 1px solid var(--line);
+    box-shadow: var(--shadow-dialog);
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    z-index: 310;
+  }
+
+  .ctx-submenu.flip {
+    left: auto;
+    right: calc(100% + 4px);
+  }
+
+  .ctx-empty {
+    padding: 6px 10px;
+    font-size: var(--text-sm);
   }
 
   @media (max-width: 780px) {
