@@ -5,7 +5,7 @@ use crate::model::{
     ProfileKeyBackup, ProjectFilter, ProjectRecord, ProjectSettings, Safety, ScanRoot,
 };
 use crate::rules::normalize_project_key;
-use crate::safety::{is_path_within, strip_verbatim_prefix};
+use crate::safety::{canonical_clean, is_path_within, strip_verbatim_prefix};
 use rusqlite::{params, Connection};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -524,7 +524,8 @@ impl Database {
         root_path: &Path,
         keep_targets: &[PathBuf],
     ) -> Result<usize> {
-        let root_clean = strip_verbatim_prefix(root_path);
+        let root_clean =
+            canonical_clean(root_path).unwrap_or_else(|_| strip_verbatim_prefix(root_path));
         let keep_keys: HashSet<String> = keep_targets
             .iter()
             .map(|p| normalize_project_key(p))

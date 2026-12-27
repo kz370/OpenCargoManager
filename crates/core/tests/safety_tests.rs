@@ -556,15 +556,20 @@ fn artifact_rescue_copies_installers_without_clobbering() {
     let projs = engine.list_projects(&ProjectFilter::default()).unwrap();
     assert_eq!(projs[0].artifacts.len(), 2);
 
-    // Pre-existing file with same name should not be overwritten
-    fs::create_dir_all(&rescue_dest).unwrap();
-    fs::write(rescue_dest.join("my-tauri.exe"), b"old").unwrap();
+    // Pre-existing file with same name inside preserved profile subdir must not be overwritten.
+    let release_dest = rescue_dest.join("release");
+    fs::create_dir_all(&release_dest).unwrap();
+    fs::write(release_dest.join("my-tauri.exe"), b"old").unwrap();
 
     let res = engine.rescue_artifacts(projs[0].id, &rescue_dest).unwrap();
     assert_eq!(res.copied.len(), 2);
-    assert_eq!(fs::read(rescue_dest.join("my-tauri.exe")).unwrap(), b"old");
-    assert!(rescue_dest.join("my-tauri-1.exe").is_file());
-    assert!(rescue_dest.join("my-tauri.AppImage").is_file());
+    assert_eq!(fs::read(release_dest.join("my-tauri.exe")).unwrap(), b"old");
+    assert!(release_dest.join("my-tauri-1.exe").is_file());
+    assert!(release_dest
+        .join("bundle")
+        .join("appimage")
+        .join("my-tauri.AppImage")
+        .is_file());
 }
 
 #[test]
