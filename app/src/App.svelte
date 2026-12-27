@@ -61,6 +61,7 @@
   let projectsSafetyFilter = $state<'all' | 'safe' | 'slowRebuild' | 'needsInternet' | 'keep'>('all');
   let projectsTypeFilter = $state<'all' | 'tauri' | 'workspace' | 'orphan'>('all');
   let projectsHideInUse = $state(false);
+  let projectsHideClean = $state(false);
   let projectsSortBy = $state<'size' | 'name' | 'modified' | 'safety'>('size');
   let projectsSortDesc = $state(true);
   let projectsScrollTop = $state(0);
@@ -813,6 +814,7 @@
               bind:safetyFilter={projectsSafetyFilter}
               bind:typeFilter={projectsTypeFilter}
               bind:hideInUse={projectsHideInUse}
+              bind:hideClean={projectsHideClean}
               bind:sortBy={projectsSortBy}
               bind:sortDesc={projectsSortDesc}
               bind:scrollTop={projectsScrollTop}

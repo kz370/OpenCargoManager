@@ -30,6 +30,7 @@
     safetyFilter = $bindable('all'),
     typeFilter = $bindable('all'),
     hideInUse = $bindable(false),
+    hideClean = $bindable(false),
     sortBy = $bindable('size'),
     sortDesc = $bindable(true),
     scrollTop = $bindable(0),
@@ -56,6 +57,7 @@
     safetyFilter?: 'all' | Safety;
     typeFilter?: 'all' | 'tauri' | 'workspace' | 'orphan';
     hideInUse?: boolean;
+    hideClean?: boolean;
     sortBy?: 'size' | 'name' | 'modified' | 'safety';
     sortDesc?: boolean;
     scrollTop?: number;
@@ -235,10 +237,14 @@
         hidden += 1;
         continue;
       }
-      all += 1;
       if (p.inUse) inUse += 1;
-      if (isClean(p)) clean += 1;
-      else if (!hideInUse || !p.inUse) notClean += 1;
+      if (isClean(p)) {
+        clean += 1;
+        if (!hideClean) all += 1;
+      } else {
+        all += 1;
+        if (!hideInUse || !p.inUse) notClean += 1;
+      }
     }
     return { all, notClean, inUse, clean, hidden, excluded };
   });
@@ -261,7 +267,7 @@
 
       if (activeTab === 'excluded' && !isExcluded) return false;
       if (activeTab === 'hidden' && (!isHidden || isExcluded)) return false;
-      if (activeTab === 'all' && (isHidden || isExcluded)) return false;
+      if (activeTab === 'all' && (isHidden || isExcluded || (hideClean && isClean(p)))) return false;
       if (activeTab === 'notClean' && (isHidden || isExcluded || isClean(p) || (hideInUse && p.inUse))) return false;
       if (activeTab === 'inUse' && (isHidden || isExcluded || !p.inUse)) return false;
       if (activeTab === 'clean' && (isHidden || isExcluded || !isClean(p))) return false;
@@ -480,7 +486,16 @@
       <option value="workspace">Workspaces</option>
       <option value="orphan">Orphaned</option>
     </select>
-    {#if activeTab === 'notClean'}
+    {#if activeTab === 'all'}
+      <label class="hide-inuse-toggle">
+        <Toggle
+          checked={hideClean}
+          ariaLabel="Hide clean projects"
+          onchange={(next) => (hideClean = next)}
+        />
+        <span>Hide clean</span>
+      </label>
+    {:else if activeTab === 'notClean'}
       <label class="hide-inuse-toggle">
         <Toggle
           checked={hideInUse}
@@ -537,6 +552,9 @@
         {:else if activeTab === 'excluded'}
           <h3 class="empty-state-title">No excluded projects</h3>
           <p class="empty-state-text">Right-click any project to exclude it from auto clean and the main list.</p>
+        {:else if activeTab === 'all' && hideClean}
+          <h3 class="empty-state-title">All projects are clean</h3>
+          <p class="empty-state-text">Turn off "Hide clean" to view projects with no build output on disk.</p>
         {:else if activeTab === 'notClean'}
           <h3 class="empty-state-title">No non-clean projects{hideInUse ? ' idle' : ''}</h3>
           <p class="empty-state-text">

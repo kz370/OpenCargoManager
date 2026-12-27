@@ -15,3 +15,4 @@ Files Processed: 47
 - 2026-12-27: Redesigned `website/assets/more-projects/more-projects.js` into a compact `"More from me"` strip with `tagline` fields, single-link items (32px icon, max 4 + `"All projects"` link), and shared `[data-more-projects-menu]` header dropdown (scrollable past ~6 items); verified 0 overflow at 360/768/1200 px (47/47 files processed).
 - 2026-12-27: Added `Not clean` tab to `ProjectsView` (6 tabs total) with a `Hide in use` toggle filter enabled by default (47/47 files processed).
 - 2026-12-27: Changed `Hide in use` default on `Not clean` tab to OFF and grouped rows into `Ready to clean` and `In use` sections when in-use projects are visible (47/47 files processed).
+- 2026-12-27: Added `Hide clean` toggle filter (OFF by default) to the `All` tab in `ProjectsView` (47/47 files processed).
