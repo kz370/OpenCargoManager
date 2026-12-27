@@ -283,7 +283,7 @@
   }
 
   .detail {
-    width: 420px;
+    width: clamp(340px, 32vw, 420px);
     flex-shrink: 0;
     height: 100%;
     overflow-y: auto;

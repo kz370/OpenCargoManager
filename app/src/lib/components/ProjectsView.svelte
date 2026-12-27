@@ -1264,17 +1264,14 @@
   .name-line {
     display: flex;
     align-items: center;
-    gap: 6px;
-    flex-wrap: nowrap;
-    overflow: hidden;
+    gap: 5px 6px;
+    flex-wrap: wrap;
     min-width: 0;
   }
 
   .proj-name {
     font-weight: 500;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    word-break: break-word;
     min-width: 0;
   }
 
