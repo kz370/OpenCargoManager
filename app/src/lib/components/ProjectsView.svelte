@@ -5,8 +5,9 @@
   import SafetyBadge from './SafetyBadge.svelte';
   import Icon from './Icon.svelte';
   import Checkbox from './Checkbox.svelte';
+  import Toggle from './Toggle.svelte';
 
-  type ProjectTab = 'all' | 'inUse' | 'clean' | 'hidden' | 'excluded';
+  type ProjectTab = 'all' | 'notClean' | 'inUse' | 'clean' | 'hidden' | 'excluded';
 
   let {
     projects,
@@ -28,6 +29,7 @@
     query = $bindable(''),
     safetyFilter = $bindable('all'),
     typeFilter = $bindable('all'),
+    hideInUse = $bindable(true),
     sortBy = $bindable('size'),
     sortDesc = $bindable(true),
     scrollTop = $bindable(0),
@@ -53,6 +55,7 @@
     query?: string;
     safetyFilter?: 'all' | Safety;
     typeFilter?: 'all' | 'tauri' | 'workspace' | 'orphan';
+    hideInUse?: boolean;
     sortBy?: 'size' | 'name' | 'modified' | 'safety';
     sortDesc?: boolean;
     scrollTop?: number;
@@ -61,7 +64,7 @@
 
   const visibleEditors = $derived(editors.filter((e) => !e.hidden && e.available));
 
-  const validProjectTabs: ProjectTab[] = ['all', 'inUse', 'clean', 'hidden', 'excluded'];
+  const validProjectTabs: ProjectTab[] = ['all', 'notClean', 'inUse', 'clean', 'hidden', 'excluded'];
   function loadSavedProjectTab(): ProjectTab {
     try {
       const saved = localStorage.getItem('ocm-projects-tab') as ProjectTab | null;
@@ -217,6 +220,7 @@
 
   const tabCounts = $derived.by(() => {
     let all = 0;
+    let notClean = 0;
     let inUse = 0;
     let clean = 0;
     let hidden = 0;
@@ -234,12 +238,14 @@
       all += 1;
       if (p.inUse) inUse += 1;
       if (isClean(p)) clean += 1;
+      else if (!hideInUse || !p.inUse) notClean += 1;
     }
-    return { all, inUse, clean, hidden, excluded };
+    return { all, notClean, inUse, clean, hidden, excluded };
   });
 
   const tabs: { id: ProjectTab; label: string }[] = [
     { id: 'all', label: 'All' },
+    { id: 'notClean', label: 'Not clean' },
     { id: 'inUse', label: 'In use' },
     { id: 'clean', label: 'Clean' },
     { id: 'hidden', label: 'Hidden' },
@@ -256,6 +262,7 @@
       if (activeTab === 'excluded' && !isExcluded) return false;
       if (activeTab === 'hidden' && (!isHidden || isExcluded)) return false;
       if (activeTab === 'all' && (isHidden || isExcluded)) return false;
+      if (activeTab === 'notClean' && (isHidden || isExcluded || isClean(p) || (hideInUse && p.inUse))) return false;
       if (activeTab === 'inUse' && (isHidden || isExcluded || !p.inUse)) return false;
       if (activeTab === 'clean' && (isHidden || isExcluded || !isClean(p))) return false;
 
@@ -458,6 +465,16 @@
       <option value="workspace">Workspaces</option>
       <option value="orphan">Orphaned</option>
     </select>
+    {#if activeTab === 'notClean'}
+      <label class="hide-inuse-toggle">
+        <Toggle
+          checked={hideInUse}
+          ariaLabel="Hide in-use projects"
+          onchange={(next) => (hideInUse = next)}
+        />
+        <span>Hide in use</span>
+      </label>
+    {/if}
     {#if selectedProjectIds.size > 1}
       <div class="sel-chip">
         <span>{selectedProjectIds.size} selected</span>
@@ -505,6 +522,13 @@
         {:else if activeTab === 'excluded'}
           <h3 class="empty-state-title">No excluded projects</h3>
           <p class="empty-state-text">Right-click any project to exclude it from auto clean and the main list.</p>
+        {:else if activeTab === 'notClean'}
+          <h3 class="empty-state-title">No non-clean projects{hideInUse ? ' idle' : ''}</h3>
+          <p class="empty-state-text">
+            {hideInUse
+              ? 'All projects with build output are either clean or currently in use. Turn off "Hide in use" to see active ones.'
+              : 'Every visible project is clean right now.'}
+          </p>
         {:else if activeTab === 'inUse'}
           <h3 class="empty-state-title">No projects in use</h3>
           <p class="empty-state-text">No active Cargo builds or running executables are holding target folders.</p>
@@ -976,6 +1000,23 @@
   .search {
     flex: 1;
     min-width: 160px;
+  }
+
+  .hide-inuse-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    height: var(--control-h);
+    padding: 0 var(--space-3);
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--line);
+    background: var(--surface-alt);
+    font-size: var(--text-sm);
+    font-weight: 500;
+    color: var(--text);
+    white-space: nowrap;
+    cursor: pointer;
+    flex-shrink: 0;
   }
 
   .table-wrap {
