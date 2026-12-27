@@ -1,7 +1,10 @@
 <script lang="ts">
+  import { fade, scale } from 'svelte/transition';
+  import { cubicOut } from 'svelte/easing';
   import type { CleanEntryResult, CleanPlan, CleanupSummary, Item, ProjectRecord } from '../types';
   import { formatBytes, relativePath } from '../format';
   import { focusTrap } from '../focusTrap';
+  import { modalBackdropDuration, modalInParams, modalOutParams } from '../motion';
   import SafetyBadge from './SafetyBadge.svelte';
   import Icon from './Icon.svelte';
 
@@ -105,13 +108,15 @@
   );
 </script>
 
-<div class="backdrop" role="presentation">
+<div class="backdrop" role="presentation" transition:fade={{ duration: modalBackdropDuration() }}>
   <div
     class="dialog"
     role="dialog"
     aria-modal="true"
     aria-labelledby="preview-title"
     tabindex="-1"
+    in:scale={{ ...modalInParams(), easing: cubicOut }}
+    out:scale={{ ...modalOutParams(), easing: cubicOut }}
     {@attach focusTrap}
   >
     <div class="dialog-header">

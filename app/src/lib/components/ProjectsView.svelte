@@ -1,6 +1,9 @@
 <script lang="ts">
   import { onDestroy, onMount } from 'svelte';
+  import { scale } from 'svelte/transition';
+  import { cubicOut } from 'svelte/easing';
   import type { EditorEntry, Item, ProjectRecord, ProjectSettings, Safety } from '../types';
+  import { reducedMotion } from '../motion';
   import { formatBytes, formatRelativeTime, projectOpenRoot } from '../format';
   import SafetyBadge from './SafetyBadge.svelte';
   import Icon from './Icon.svelte';
@@ -764,7 +767,8 @@
     class="ctx-menu"
     role="menu"
     tabindex="-1"
-    style="left: {ctxMenu.x}px; top: {ctxMenu.y}px;"
+    style="left: {ctxMenu.x}px; top: {ctxMenu.y}px; transform-origin: {ctxMenu.flipSub ? 'top right' : 'top left'};"
+    transition:scale={{ duration: reducedMotion() ? 0 : 120, start: 0.95, opacity: 0, easing: cubicOut }}
     onclick={(e) => e.stopPropagation()}
     onkeydown={(e) => e.key === 'Escape' && closeMenu()}
     oncontextmenu={(e) => e.preventDefault()}

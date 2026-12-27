@@ -1,5 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import { fade, scale } from 'svelte/transition';
+  import { cubicOut } from 'svelte/easing';
   import type {
     DebugProfileApplyResult,
     DebugProfilePreset,
@@ -7,6 +9,7 @@
   } from '../types';
   import { api } from '../api';
   import { focusTrap } from '../focusTrap';
+  import { modalBackdropDuration, modalInParams, modalOutParams } from '../motion';
   import Icon from './Icon.svelte';
 
   let {
@@ -82,13 +85,15 @@
   });
 </script>
 
-<div class="backdrop" role="presentation">
+<div class="backdrop" role="presentation" transition:fade={{ duration: modalBackdropDuration() }}>
   <div
     class="dialog"
     role="dialog"
     aria-modal="true"
     aria-labelledby="dbg-title"
     tabindex="-1"
+    in:scale={{ ...modalInParams(), easing: cubicOut }}
+    out:scale={{ ...modalOutParams(), easing: cubicOut }}
     {@attach focusTrap}
   >
     <div class="dialog-header">
