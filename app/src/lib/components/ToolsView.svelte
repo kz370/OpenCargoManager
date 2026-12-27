@@ -25,7 +25,7 @@
     } catch {
       // Ignore storage errors
     }
-    return 'mcp';
+    return 'cli';
   }
   let activeTab = $state<ToolsTab>(loadSavedToolsTab());
   $effect(() => {
@@ -192,6 +192,17 @@
       <button
         type="button"
         role="tab"
+        aria-selected={activeTab === 'cli'}
+        class={['tab-btn', activeTab === 'cli' && 'active']}
+        onclick={() => (activeTab = 'cli')}
+      >
+        <Icon name="terminal" size={13} />
+        <span>CLI commands</span>
+        <span class="tab-count num">{cliCommands.length}</span>
+      </button>
+      <button
+        type="button"
+        role="tab"
         aria-selected={activeTab === 'mcp'}
         class={['tab-btn', activeTab === 'mcp' && 'active']}
         onclick={() => (activeTab = 'mcp')}
@@ -203,17 +214,6 @@
             {mcp.running ? 'On' : 'Off'}
           </span>
         {/if}
-      </button>
-      <button
-        type="button"
-        role="tab"
-        aria-selected={activeTab === 'cli'}
-        class={['tab-btn', activeTab === 'cli' && 'active']}
-        onclick={() => (activeTab = 'cli')}
-      >
-        <Icon name="terminal" size={13} />
-        <span>CLI commands</span>
-        <span class="tab-count num">{cliCommands.length}</span>
       </button>
       <button
         type="button"
