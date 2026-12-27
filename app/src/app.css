@@ -186,6 +186,30 @@ a:focus-visible,
   padding: var(--space-5);
 }
 
+.page-shell {
+  height: 100%;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.page-header-fixed {
+  flex-shrink: 0;
+  padding: var(--space-4) var(--space-5) var(--space-3);
+  border-bottom: 1px solid var(--line-subtle);
+  background: color-mix(in srgb, var(--bg) 78%, transparent);
+}
+
+.page-body {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: var(--space-4) var(--space-5) var(--space-5);
+}
+
 .page-stack {
   display: flex;
   flex-direction: column;

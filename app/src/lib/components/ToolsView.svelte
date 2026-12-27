@@ -178,17 +178,18 @@
   });
 </script>
 
-<div class="page-scroll">
-  <div class="page-stack">
-    <div class="page-header card">
-      <div class="page-header-main">
-        <h1 class="page-title">Tools</h1>
-        <div class="mono page-sub">{rustupHome}</div>
+<div class="page-shell">
+  <div class="page-header-fixed tools-header-fixed">
+    <div class="page-stack tools-header-stack">
+      <div class="page-header card">
+        <div class="page-header-main">
+          <h1 class="page-title">Tools</h1>
+          <div class="mono page-sub">{rustupHome}</div>
+        </div>
+        <div class="page-total num">{formatBytes(totalBytes)}</div>
       </div>
-      <div class="page-total num">{formatBytes(totalBytes)}</div>
-    </div>
 
-    <div class="tabs-bar" role="tablist" aria-label="Tools sections">
+      <div class="tabs-bar" role="tablist" aria-label="Tools sections">
       <button
         type="button"
         role="tab"
@@ -227,7 +228,11 @@
         <span class="tab-count num">{toolchains.length}</span>
       </button>
     </div>
+    </div>
+  </div>
 
+  <div class="page-body">
+    <div class="page-stack">
     {#if activeTab === 'mcp'}
     <section class="section">
       <div class="sec-head">
@@ -453,15 +458,23 @@
       {/if}
     </section>
     {/if}
+    </div>
   </div>
 </div>
 
 <style>
+  .tools-header-fixed {
+    padding-bottom: 0;
+  }
+
+  .tools-header-stack {
+    gap: var(--space-3);
+  }
+
   .tabs-bar {
     display: flex;
     align-items: center;
     gap: var(--space-1);
-    border-bottom: 1px solid var(--line);
     padding: 0 var(--space-1);
     overflow-x: auto;
   }

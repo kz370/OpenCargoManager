@@ -9,8 +9,8 @@
   const totalFreed = $derived(history.reduce((sum, h) => sum + h.freedBytes, 0));
 </script>
 
-<div class="page-scroll">
-  <div class="page-stack">
+<div class="page-shell">
+  <div class="page-header-fixed">
     <div class="page-header card">
       <div class="page-header-main">
         <h1 class="page-title">Cleanup history</h1>
@@ -18,6 +18,10 @@
       </div>
       <div class="page-total num total-accent">{formatBytes(totalFreed)} freed total</div>
     </div>
+  </div>
+
+  <div class="page-body">
+    <div class="page-stack">
 
     {#if history.length === 0}
       <div class="card empty-state">
@@ -79,6 +83,7 @@
         {/each}
       </div>
     {/if}
+    </div>
   </div>
 </div>
 

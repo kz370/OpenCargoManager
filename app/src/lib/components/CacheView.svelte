@@ -22,8 +22,8 @@
   const totalBytes = $derived(items.reduce((sum, i) => sum + i.bytes, 0));
 </script>
 
-<div class="page-scroll">
-  <div class="page-stack">
+<div class="page-shell">
+  <div class="page-header-fixed">
     <div class="page-header card">
       <div class="page-header-main">
         <h1 class="page-title">Global Cargo cache</h1>
@@ -31,6 +31,10 @@
       </div>
       <div class="page-total num">{formatBytes(totalBytes)}</div>
     </div>
+  </div>
+
+  <div class="page-body">
+    <div class="page-stack">
 
     <section class="section">
       <h2 class="section-title">Cache folders</h2>
@@ -118,6 +122,7 @@
         </div>
       </section>
     {/if}
+    </div>
   </div>
 </div>
 

@@ -66,22 +66,28 @@
   }
 </script>
 
-<div class="page-scroll">
-  <div class="page-stack page-narrow">
-    <div class="page-header card">
-      <div class="page-header-main">
-        <h1 class="page-title">Auto clean &amp; size limits</h1>
-        <p class="page-sub">
-          All automatic cleaning is off by default and routes through the same preview &amp; safety checks as manual cleaning.
-        </p>
+<div class="page-shell">
+  <div class="page-header-fixed">
+    <div class="page-stack page-narrow">
+      <div class="page-header card">
+        <div class="page-header-main">
+          <h1 class="page-title">Auto clean &amp; size limits</h1>
+          <p class="page-sub">
+            All automatic cleaning is off by default and routes through the same preview &amp; safety checks as manual cleaning.
+          </p>
+        </div>
+        <span class="tt-wrap" data-tooltip={loadingDryRun ? 'Evaluating rules…' : undefined}>
+          <button type="button" class="btn btn-primary" disabled={loadingDryRun} onclick={runDryRun}>
+            <Icon name="eye" size={14} />
+            <span>{loadingDryRun ? 'Checking…' : 'Dry-run rules'}</span>
+          </button>
+        </span>
       </div>
-      <span class="tt-wrap" data-tooltip={loadingDryRun ? 'Evaluating rules…' : undefined}>
-        <button type="button" class="btn btn-primary" disabled={loadingDryRun} onclick={runDryRun}>
-          <Icon name="eye" size={14} />
-          <span>{loadingDryRun ? 'Checking…' : 'Dry-run rules'}</span>
-        </button>
-      </span>
     </div>
+  </div>
+
+  <div class="page-body">
+    <div class="page-stack page-narrow">
 
     {#if error}
       <div class="msg-error" role="alert">{error}</div>
@@ -271,6 +277,7 @@
         </p>
       </div>
     </section>
+    </div>
   </div>
 </div>
 

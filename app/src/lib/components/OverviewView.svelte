@@ -53,8 +53,8 @@
   );
 </script>
 
-<div class="page-scroll">
-  <div class="page-stack">
+<div class="page-shell">
+  <div class="page-header-fixed">
     <div class="hero card">
       <div class="hero-top">
         <div>
@@ -93,7 +93,10 @@
 
       <DiskStrip {breakdown} />
     </div>
+  </div>
 
+  <div class="page-body">
+    <div class="page-stack">
     {#if projects.length === 0}
       <div class="empty-state card">
         <div class="empty-state-icon" aria-hidden="true">
@@ -176,6 +179,7 @@
         </section>
       </div>
     {/if}
+    </div>
   </div>
 </div>
 

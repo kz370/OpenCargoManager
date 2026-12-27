@@ -194,14 +194,20 @@
   }
 </script>
 
-<div class="page-scroll">
-  <div class="page-stack page-narrow">
-    <div class="page-header card">
-      <div class="page-header-main">
-        <h1 class="page-title">Settings</h1>
-        <p class="page-sub">Configure scan roots, exclusions, editors, theme, and background behavior.</p>
+<div class="page-shell">
+  <div class="page-header-fixed">
+    <div class="page-stack page-narrow">
+      <div class="page-header card">
+        <div class="page-header-main">
+          <h1 class="page-title">Settings</h1>
+          <p class="page-sub">Configure scan roots, exclusions, editors, theme, and background behavior.</p>
+        </div>
       </div>
     </div>
+  </div>
+
+  <div class="page-body">
+    <div class="page-stack page-narrow">
 
     {#if error}
       <div class="error" role="alert">{error}</div>
@@ -640,6 +646,7 @@
       </div>
     </div>
   </section>
+    </div>
   </div>
 </div>
 
