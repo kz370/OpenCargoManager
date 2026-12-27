@@ -31,7 +31,8 @@
 | Command | Arguments | Returns | Notes |
 |---|---|---|---|
 | `list_project_settings` | — | `ProjectSettings[]` | Keyed by normalized path |
-| `set_project_settings` | `{ settings: ProjectSettings }` | `ProjectSettings` | Persists `neverClean`, `sizeLimitEnabled`, `sizeLimitGb` across rescans |
+| `set_project_settings` | `{ settings: ProjectSettings }` | `ProjectSettings` | Persists `neverClean`, `hidden`, `excluded`, `sizeLimitEnabled`, `sizeLimitGb` across rescans |
+| `refresh_project` | `{ path: string }` | `ProjectRecord \| null` | Refreshes one project immediately from disk |
 | `evaluate_rules` | — | `RuleReport` | Dry-run only; never touches disk |
 | `run_auto_clean` | `{ dryRun: boolean }` | `AutoCleanRunResult` | Routes through `build_plan` / `run_plan_with_source("automatic")` |
 

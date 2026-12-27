@@ -30,7 +30,9 @@
     | 'sparkle'
     | 'rules'
     | 'pin'
-    | 'refreshAll';
+    | 'refreshAll'
+    | 'eyeOff'
+    | 'ban';
 
   let { name, size = 14 }: { name: IconName; size?: number } = $props();
 </script>
@@ -135,5 +137,12 @@
     <path d="M2.5 2.5v2.7h2.7" />
     <path d="M2.5 8.5a5.5 5.5 0 009.5 3.8l1.5-1.5" />
     <path d="M13.5 13.5v-2.7h-2.7" />
+  {:else if name === 'eyeOff'}
+    <path d="M2 2l12 12" />
+    <path d="M6.7 6.8a1.8 1.8 0 002.5 2.5" />
+    <path d="M4.3 4.8A8 8 0 001.8 8s2.4 4.2 6.2 4.2c1.2 0 2.2-.3 3.1-.8M10.8 4.4A6.7 6.7 0 0114.2 8s-.9 1.6-2.5 2.8" />
+  {:else if name === 'ban'}
+    <circle cx="8" cy="8" r="5.5" />
+    <path d="M4.1 4.1l7.8 7.8" />
   {/if}
 </svg>

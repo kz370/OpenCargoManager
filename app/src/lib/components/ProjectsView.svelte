@@ -1,40 +1,107 @@
 <script lang="ts">
-  import type { Item, ProjectRecord, Safety } from '../types';
+  import { onDestroy, onMount } from 'svelte';
+  import type { Item, ProjectRecord, ProjectSettings, Safety } from '../types';
   import { formatBytes, formatRelativeTime } from '../format';
   import SafetyBadge from './SafetyBadge.svelte';
   import Toggle from './Toggle.svelte';
+  import Icon from './Icon.svelte';
+
+  type ProjectTab = 'all' | 'inUse' | 'clean' | 'hidden' | 'excluded';
 
   let {
     projects,
+    projectSettingsList = [],
     selectedItemIds,
     activeProjectId,
     scanning,
     onSelectProject,
     onToggleProject,
-    onToggleItem,
+    onSaveProjectSettings,
+    onRefreshProject,
     searchInputEl = $bindable(null),
   }: {
     projects: ProjectRecord[];
+    projectSettingsList?: ProjectSettings[];
     selectedItemIds: Set<number>;
     activeProjectId: number | null;
     scanning: boolean;
     onSelectProject: (project: ProjectRecord) => void;
     onToggleProject: (project: ProjectRecord) => void;
+    onSaveProjectSettings?: (next: ProjectSettings) => Promise<void>;
+    onRefreshProject?: (path: string) => Promise<void>;
     onToggleItem?: (item: Item) => void;
     searchInputEl?: HTMLInputElement | null;
   } = $props();
 
+  let activeTab = $state<ProjectTab>('all');
   let query = $state('');
   let safetyFilter = $state<'all' | Safety>('all');
   let typeFilter = $state<'all' | 'tauri' | 'workspace' | 'orphan'>('all');
-  let hideEmpty = $state(false);
   let sortBy = $state<'size' | 'name' | 'modified' | 'safety'>('size');
   let sortDesc = $state(true);
+
+  let ctxMenu = $state<{ proj: ProjectRecord; x: number; y: number } | null>(null);
+
+  function normKey(path: string): string {
+    return path.replace(/\//g, '\\').replace(/\\+$/, '').toLowerCase();
+  }
+
+  function settingsFor(p: ProjectRecord): ProjectSettings | null {
+    const kr = normKey(p.rootPath);
+    const kt = normKey(p.targetPath);
+    return (
+      projectSettingsList.find((s) => normKey(s.path) === kr || normKey(s.path) === kt) ?? null
+    );
+  }
+
+  function isClean(p: ProjectRecord): boolean {
+    return !p.hasTarget && p.totalBytes === 0 && p.items.length === 0;
+  }
+
+  const tabCounts = $derived.by(() => {
+    let all = 0;
+    let inUse = 0;
+    let clean = 0;
+    let hidden = 0;
+    let excluded = 0;
+    for (const p of projects) {
+      const s = settingsFor(p);
+      if (s?.excluded) {
+        excluded += 1;
+        continue;
+      }
+      if (s?.hidden) {
+        hidden += 1;
+        continue;
+      }
+      all += 1;
+      if (p.inUse) inUse += 1;
+      if (isClean(p)) clean += 1;
+    }
+    return { all, inUse, clean, hidden, excluded };
+  });
+
+  const tabs: { id: ProjectTab; label: string }[] = [
+    { id: 'all', label: 'All' },
+    { id: 'inUse', label: 'In use' },
+    { id: 'clean', label: 'Clean' },
+    { id: 'hidden', label: 'Hidden' },
+    { id: 'excluded', label: 'Excluded' },
+  ];
 
   const filtered = $derived.by(() => {
     const q = query.trim().toLowerCase();
     const list = projects.filter((p) => {
-      if (hideEmpty && p.totalBytes === 0 && p.items.length === 0) return false;
+      const s = settingsFor(p);
+      const isHidden = s?.hidden ?? false;
+      const isExcluded = s?.excluded ?? false;
+
+      if (activeTab === 'excluded' && !isExcluded) return false;
+      if (activeTab === 'hidden' && (!isHidden || isExcluded)) return false;
+      if (activeTab === 'all' && (isHidden || isExcluded)) return false;
+      if (activeTab === 'inUse' && (isHidden || isExcluded || !p.inUse)) return false;
+      if (activeTab === 'clean' && (isHidden || isExcluded || !isClean(p))) return false;
+
       if (q) {
         const hit =
           p.name.toLowerCase().includes(q) ||
@@ -73,7 +140,9 @@
   });
 
   function isProjectChecked(p: ProjectRecord): boolean {
-    const deletable = p.items.filter((i) => i.safety !== 'keep' && !i.inUse && i.kind !== 'incremental');
+    const deletable = p.items.filter(
+      (i) => i.safety !== 'keep' && !i.inUse && i.kind !== 'incremental'
+    );
     if (deletable.length === 0) return false;
     return deletable.every((i) => selectedItemIds.has(i.id));
   }
@@ -115,9 +184,82 @@
       onSelectProject(proj);
     }
   }
+
+  function openContextMenu(e: MouseEvent, proj: ProjectRecord) {
+    e.preventDefault();
+    e.stopPropagation();
+    const menuW = 216;
+    const menuH = 264;
+    const x = Math.min(e.clientX, Math.max(8, window.innerWidth - menuW - 8));
+    const y = Math.min(e.clientY, Math.max(8, window.innerHeight - menuH - 8));
+    ctxMenu = { proj, x, y };
+    onSelectProject(proj);
+  }
+
+  function closeMenu() {
+    ctxMenu = null;
+  }
+
+  function patchSetting(proj: ProjectRecord, patch: Partial<ProjectSettings>) {
+    if (!onSaveProjectSettings) return;
+    const cur = settingsFor(proj);
+    void onSaveProjectSettings({
+      path: proj.rootPath,
+      neverClean: patch.neverClean ?? cur?.neverClean ?? false,
+      hidden: patch.hidden ?? cur?.hidden ?? false,
+      excluded: patch.excluded ?? cur?.excluded ?? false,
+      sizeLimitEnabled:
+        patch.sizeLimitEnabled !== undefined
+          ? patch.sizeLimitEnabled
+          : cur?.sizeLimitEnabled ?? null,
+      sizeLimitGb:
+        patch.sizeLimitGb !== undefined ? patch.sizeLimitGb : cur?.sizeLimitGb ?? null,
+    });
+    closeMenu();
+  }
+
+  async function copyPath(path: string) {
+    try {
+      await navigator.clipboard.writeText(path);
+    } catch {
+      // Ignore clipboard permission errors
+    }
+    closeMenu();
+  }
+
+  function onGlobalKeydown(e: KeyboardEvent) {
+    if (e.key === 'Escape' && ctxMenu) closeMenu();
+  }
+
+  onMount(() => {
+    window.addEventListener('click', closeMenu);
+    window.addEventListener('keydown', onGlobalKeydown);
+    window.addEventListener('resize', closeMenu);
+  });
+
+  onDestroy(() => {
+    window.removeEventListener('click', closeMenu);
+    window.removeEventListener('keydown', onGlobalKeydown);
+    window.removeEventListener('resize', closeMenu);
+  });
 </script>
 
 <div class="projects-pane">
+  <div class="tabs-bar" role="tablist" aria-label="Project views">
+    {#each tabs as tab (tab.id)}
+      <button
+        type="button"
+        role="tab"
+        aria-selected={activeTab === tab.id}
+        class={['tab-btn', activeTab === tab.id && 'active']}
+        onclick={() => (activeTab = tab.id)}
+      >
+        <span>{tab.label}</span>
+        <span class="tab-count num">{tabCounts[tab.id]}</span>
+      </button>
+    {/each}
+  </div>
+
   <div class="toolbar">
     <input
       bind:this={searchInputEl}
@@ -140,21 +282,21 @@
       <option value="workspace">Workspaces</option>
       <option value="orphan">Orphaned</option>
     </select>
-    <div class="hide-empty-toggle">
-      <Toggle
-        checked={hideEmpty}
-        ariaLabel="Hide projects with no build output"
-        onchange={(next) => (hideEmpty = next)}
-      />
-      <span class="muted">Hide empty</span>
-    </div>
   </div>
 
-  <div class="table-wrap">
+  <div class="table-wrap" onscroll={closeMenu}>
     {#if filtered.length === 0 && !scanning}
       <div class="empty muted">
         {#if projects.length === 0}
           No Rust projects in these folders. Add another folder.
+        {:else if activeTab === 'hidden'}
+          No hidden projects. Right-click any project to hide it from the main list.
+        {:else if activeTab === 'excluded'}
+          No excluded projects. Right-click any project to exclude it from auto clean and the main list.
+        {:else if activeTab === 'inUse'}
+          No projects are currently in use.
+        {:else if activeTab === 'clean'}
+          No clean projects right now.
         {:else}
           No projects match the current filters.
         {/if}
@@ -169,17 +311,17 @@
                 Project {sortBy === 'name' ? (sortDesc ? '↓' : '↑') : ''}
               </button>
             </th>
-            <th class="num">
+            <th class="num col-size">
               <button type="button" class="sort-btn" onclick={() => toggleSort('size')}>
                 Size {sortBy === 'size' ? (sortDesc ? '↓' : '↑') : ''}
               </button>
             </th>
-            <th>
+            <th class="col-used">
               <button type="button" class="sort-btn" onclick={() => toggleSort('modified')}>
                 Used {sortBy === 'modified' ? (sortDesc ? '↓' : '↑') : ''}
               </button>
             </th>
-            <th>
+            <th class="col-safety">
               <button type="button" class="sort-btn" onclick={() => toggleSort('safety')}>
                 Safety {sortBy === 'safety' ? (sortDesc ? '↓' : '↑') : ''}
               </button>
@@ -193,6 +335,7 @@
               tabindex="0"
               class={[activeProjectId === proj.id && 'active', proj.inUse && 'in-use']}
               onclick={() => onSelectProject(proj)}
+              oncontextmenu={(e) => openContextMenu(e, proj)}
               onkeydown={(e) => handleRowKeydown(e, idx, proj)}
             >
               <td class="col-check" onclick={(e) => e.stopPropagation()}>
@@ -210,6 +353,7 @@
                   {#if proj.isTauri}<span class="mini-tag">Tauri</span>{/if}
                   {#if proj.isWorkspace}<span class="mini-tag">WS</span>{/if}
                   {#if proj.isOrphan}<span class="mini-tag">Orphan</span>{/if}
+                  {#if settingsFor(proj)?.neverClean}<span class="mini-tag tag-pin">Pinned</span>{/if}
                   {#if proj.sharedProjects.length > 1}
                     <span class="mini-tag" title="Shared across {proj.sharedProjects.length} projects">
                       Shared ({proj.sharedProjects.length})
@@ -229,7 +373,7 @@
                 <SafetyBadge
                   safety={proj.safety}
                   inUse={proj.inUse}
-                  clean={!proj.hasTarget && proj.totalBytes === 0 && proj.items.length === 0}
+                  clean={isClean(proj)}
                 />
               </td>
             </tr>
@@ -240,6 +384,108 @@
   </div>
 </div>
 
+{#if ctxMenu}
+  <div
+    class="ctx-menu"
+    role="menu"
+    tabindex="-1"
+    style="left: {ctxMenu.x}px; top: {ctxMenu.y}px;"
+    onclick={(e) => e.stopPropagation()}
+    onkeydown={(e) => e.key === 'Escape' && closeMenu()}
+    oncontextmenu={(e) => e.preventDefault()}
+  >
+    <div class="ctx-header" title={ctxMenu.proj.name}>{ctxMenu.proj.name}</div>
+    <button
+      type="button"
+      class="ctx-item"
+      role="menuitem"
+      onclick={() => {
+        onSelectProject(ctxMenu!.proj);
+        closeMenu();
+      }}
+    >
+      <Icon name="eye" size={14} />
+      <span>Open details</span>
+    </button>
+    <button
+      type="button"
+      class="ctx-item"
+      role="menuitem"
+      disabled={ctxMenu.proj.inUse || ctxMenu.proj.items.every((i) => i.safety === 'keep' || i.inUse)}
+      onclick={() => {
+        onToggleProject(ctxMenu!.proj);
+        closeMenu();
+      }}
+    >
+      <Icon name="check" size={14} />
+      <span>{isProjectChecked(ctxMenu.proj) ? 'Deselect project' : 'Select for cleanup'}</span>
+    </button>
+    <div class="ctx-sep"></div>
+    <button
+      type="button"
+      class="ctx-item"
+      role="menuitem"
+      onclick={() =>
+        patchSetting(ctxMenu!.proj, {
+          neverClean: !(settingsFor(ctxMenu!.proj)?.neverClean ?? false),
+        })}
+    >
+      <Icon name="pin" size={14} />
+      <span>
+        {settingsFor(ctxMenu.proj)?.neverClean ? 'Unpin (allow auto clean)' : 'Pin as never clean'}
+      </span>
+    </button>
+    <button
+      type="button"
+      class="ctx-item"
+      role="menuitem"
+      onclick={() =>
+        patchSetting(ctxMenu!.proj, {
+          hidden: !(settingsFor(ctxMenu!.proj)?.hidden ?? false),
+        })}
+    >
+      <Icon name={settingsFor(ctxMenu.proj)?.hidden ? 'eye' : 'eyeOff'} size={14} />
+      <span>{settingsFor(ctxMenu.proj)?.hidden ? 'Unhide project' : 'Hide project'}</span>
+    </button>
+    <button
+      type="button"
+      class="ctx-item"
+      role="menuitem"
+      onclick={() =>
+        patchSetting(ctxMenu!.proj, {
+          excluded: !(settingsFor(ctxMenu!.proj)?.excluded ?? false),
+        })}
+    >
+      <Icon name="ban" size={14} />
+      <span>{settingsFor(ctxMenu.proj)?.excluded ? 'Restore excluded' : 'Exclude project'}</span>
+    </button>
+    <div class="ctx-sep"></div>
+    {#if onRefreshProject}
+      <button
+        type="button"
+        class="ctx-item"
+        role="menuitem"
+        onclick={() => {
+          void onRefreshProject(ctxMenu!.proj.rootPath);
+          closeMenu();
+        }}
+      >
+        <Icon name="scan" size={14} />
+        <span>Refresh project</span>
+      </button>
+    {/if}
+    <button
+      type="button"
+      class="ctx-item"
+      role="menuitem"
+      onclick={() => void copyPath(ctxMenu!.proj.targetPath)}
+    >
+      <Icon name="copy" size={14} />
+      <span>Copy target path</span>
+    </button>
+  </div>
+{/if}
+
 <style>
   .projects-pane {
     flex: 1;
@@ -248,6 +494,60 @@
     display: flex;
     flex-direction: column;
     overflow: hidden;
+  }
+
+  .tabs-bar {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding: 8px 16px 0;
+    background: var(--surface);
+    border-bottom: 1px solid var(--line-subtle);
+  }
+
+  .tab-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 32px;
+    padding: 0 12px;
+    border: 0;
+    border-bottom: 2px solid transparent;
+    background: transparent;
+    color: var(--muted);
+    font-size: 13px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: color 120ms ease, border-color 120ms ease;
+    white-space: nowrap;
+  }
+
+  .tab-btn:hover {
+    color: var(--text);
+  }
+
+  .tab-btn.active {
+    color: var(--accent);
+    border-bottom-color: var(--accent);
+    font-weight: 600;
+  }
+
+  .tab-count {
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--muted);
+    background: var(--surface-alt);
+    border: 1px solid var(--line-subtle);
+    padding: 0 6px;
+    border-radius: 999px;
+    min-width: 20px;
+    text-align: center;
+  }
+
+  .tab-btn.active .tab-count {
+    color: var(--accent);
+    background: var(--accent-soft);
+    border-color: color-mix(in srgb, var(--accent) 22%, transparent);
   }
 
   .toolbar {
@@ -263,15 +563,6 @@
   .search {
     flex: 1;
     min-width: 180px;
-  }
-
-  .hide-empty-toggle {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    font-size: 12.5px;
-    white-space: nowrap;
-    padding-left: 4px;
   }
 
   .table-wrap {
@@ -381,6 +672,12 @@
     background: var(--surface-alt);
   }
 
+  .tag-pin {
+    color: var(--accent);
+    background: var(--accent-soft);
+    border-color: color-mix(in srgb, var(--accent) 24%, transparent);
+  }
+
   .col-size {
     font-weight: 600;
     width: 96px;
@@ -394,5 +691,66 @@
 
   .col-safety {
     width: 132px;
+  }
+
+  /* Custom native-styled context menu */
+  .ctx-menu {
+    position: fixed;
+    z-index: 300;
+    min-width: 212px;
+    padding: 6px;
+    border-radius: var(--radius-md);
+    background: var(--surface-solid);
+    border: 1px solid var(--line);
+    box-shadow: var(--shadow-dialog);
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .ctx-header {
+    padding: 5px 10px 6px;
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    border-bottom: 1px solid var(--line-subtle);
+    margin-bottom: 3px;
+  }
+
+  .ctx-item {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    width: 100%;
+    height: 32px;
+    padding: 0 10px;
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: var(--text);
+    font-size: 13px;
+    font-weight: 500;
+    text-align: left;
+    cursor: pointer;
+    transition: background-color 100ms ease;
+  }
+
+  .ctx-item:hover:not(:disabled) {
+    background: var(--accent-soft);
+    color: var(--accent);
+  }
+
+  .ctx-item:disabled {
+    opacity: 0.42;
+    cursor: not-allowed;
+  }
+
+  .ctx-sep {
+    height: 1px;
+    margin: 4px 6px;
+    background: var(--line-subtle);
   }
 </style>

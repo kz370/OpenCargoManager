@@ -274,14 +274,36 @@ fn list_project_settings(state: State<'_, AppState>) -> Result<Vec<ProjectSettin
 }
 
 #[tauri::command]
-fn set_project_settings(
+async fn set_project_settings(
     state: State<'_, AppState>,
     settings: ProjectSettings,
 ) -> Result<ProjectSettings, String> {
-    state
-        .engine
-        .set_project_settings(&settings)
-        .map_err(map_err)
+    let engine = Arc::clone(&state.engine);
+    tauri::async_runtime::spawn_blocking(move || {
+        engine.set_project_settings(&settings).map_err(map_err)
+    })
+    .await
+    .map_err(map_err)?
+}
+
+#[tauri::command]
+async fn refresh_project(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    path: String,
+) -> Result<Option<ProjectRecord>, String> {
+    let engine = Arc::clone(&state.engine);
+    let updated = tauri::async_runtime::spawn_blocking(move || {
+        engine
+            .refresh_project_path(&PathBuf::from(path))
+            .map_err(map_err)
+    })
+    .await
+    .map_err(map_err)??;
+    if let Some(ref proj) = updated {
+        let _ = app.emit("scan:item", proj);
+    }
+    Ok(updated)
 }
 
 #[tauri::command]
@@ -676,6 +698,7 @@ pub fn run() {
             set_auto_clean_config,
             list_project_settings,
             set_project_settings,
+            refresh_project,
             evaluate_rules,
             run_auto_clean,
             quit_app,

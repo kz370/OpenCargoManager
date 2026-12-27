@@ -191,6 +191,8 @@ fn rules_respect_never_clean_pin_and_idle_floor() {
     let ps = vec![ProjectSettings {
         path: "/work/pinned".into(),
         never_clean: true,
+        hidden: false,
+        excluded: false,
         size_limit_enabled: None,
         size_limit_gb: None,
     }];
@@ -428,6 +430,8 @@ fn stable_ids_unchanged_cache_cancelled_scan_and_prune_deleted_project() {
         .set_project_settings(&ProjectSettings {
             path: pa1.root_path.to_string_lossy().to_string(),
             never_clean: true,
+            hidden: false,
+            excluded: false,
             size_limit_enabled: Some(true),
             size_limit_gb: Some(15.0),
         })

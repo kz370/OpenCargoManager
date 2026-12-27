@@ -158,6 +158,8 @@ export interface AutoCleanConfig {
 export interface ProjectSettings {
   path: string;
   neverClean: boolean;
+  hidden: boolean;
+  excluded: boolean;
   sizeLimitEnabled: boolean | null;
   sizeLimitGb: number | null;
 }

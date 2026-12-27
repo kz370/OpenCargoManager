@@ -242,6 +242,15 @@
     }
   }
 
+  function handleContextMenu(e: MouseEvent) {
+    // Remove default WebView right-click menu globally (keep native copy/paste inside text inputs).
+    const target = e.target as HTMLElement | null;
+    if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) {
+      return;
+    }
+    e.preventDefault();
+  }
+
   function handleResize() {
     windowWidth = window.innerWidth;
   }
@@ -249,6 +258,7 @@
   onMount(async () => {
     window.addEventListener('resize', handleResize);
     window.addEventListener('keydown', handleKeydown);
+    window.addEventListener('contextmenu', handleContextMenu);
     mediaQuery = window.matchMedia('(prefers-color-scheme: dark)');
     mediaQuery.addEventListener('change', () => {
       if (settings.theme === 'system') applyTheme('system');
@@ -336,6 +346,7 @@
   onDestroy(() => {
     window.removeEventListener('resize', handleResize);
     window.removeEventListener('keydown', handleKeydown);
+    window.removeEventListener('contextmenu', handleContextMenu);
     if (refreshTimer) clearTimeout(refreshTimer);
     if (scanFlushFrame !== null) cancelAnimationFrame(scanFlushFrame);
     for (const u of unlisteners) u();
@@ -472,6 +483,19 @@
       projectSettingsList = copy;
     } else {
       projectSettingsList = [...projectSettingsList, saved];
+    }
+  }
+
+  async function refreshSingleProject(path: string) {
+    try {
+      const updated = await api.refreshProject(path);
+      if (updated) {
+        pendingScanItems.push(updated);
+        flushPendingScanItems();
+        scheduleRefreshData(250);
+      }
+    } catch (err) {
+      banner = { tone: 'error', text: String(err) };
     }
   }
 
@@ -653,6 +677,7 @@
           <div class="projects-layout">
             <ProjectsView
               {projects}
+              {projectSettingsList}
               {selectedItemIds}
               {activeProjectId}
               {scanning}
@@ -662,6 +687,8 @@
                 detailOpen = true;
               }}
               onToggleProject={toggleProject}
+              onSaveProjectSettings={saveProjectSettings}
+              onRefreshProject={refreshSingleProject}
             />
             {#if (!compact && detailOpen) || (compact && detailOpen && activeProject)}
               <DetailPanel

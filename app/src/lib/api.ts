@@ -37,6 +37,7 @@ export const api = {
   listProjectSettings: () => invoke<ProjectSettings[]>('list_project_settings'),
   setProjectSettings: (settings: ProjectSettings) =>
     invoke<ProjectSettings>('set_project_settings', { settings }),
+  refreshProject: (path: string) => invoke<ProjectRecord | null>('refresh_project', { path }),
   evaluateRules: () => invoke<RuleReport>('evaluate_rules'),
   runAutoClean: (dryRun: boolean) => invoke<AutoCleanRunResult>('run_auto_clean', { dryRun }),
   quitApp: () => invoke<void>('quit_app'),

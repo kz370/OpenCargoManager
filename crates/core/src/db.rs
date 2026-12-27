@@ -80,6 +80,8 @@ impl Database {
             CREATE TABLE IF NOT EXISTS project_settings (
                 path TEXT PRIMARY KEY,
                 never_clean INTEGER NOT NULL DEFAULT 0,
+                hidden INTEGER NOT NULL DEFAULT 0,
+                excluded INTEGER NOT NULL DEFAULT 0,
                 size_limit_enabled INTEGER,
                 size_limit_gb REAL
             );
@@ -133,6 +135,14 @@ impl Database {
         );
         let _ = conn.execute(
             "ALTER TABLE cleanups ADD COLUMN source TEXT NOT NULL DEFAULT 'manual'",
+            [],
+        );
+        let _ = conn.execute(
+            "ALTER TABLE project_settings ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0",
+            [],
+        );
+        let _ = conn.execute(
+            "ALTER TABLE project_settings ADD COLUMN excluded INTEGER NOT NULL DEFAULT 0",
             [],
         );
         Ok(())
@@ -299,14 +309,16 @@ impl Database {
     pub fn list_project_settings(&self) -> Result<Vec<ProjectSettings>> {
         let conn = self.conn.lock().expect("db mutex poisoned");
         let mut stmt = conn.prepare(
-            "SELECT path, never_clean, size_limit_enabled, size_limit_gb FROM project_settings ORDER BY path",
+            "SELECT path, never_clean, hidden, excluded, size_limit_enabled, size_limit_gb FROM project_settings ORDER BY path",
         )?;
         let rows = stmt.query_map([], |row| {
             Ok(ProjectSettings {
                 path: row.get(0)?,
                 never_clean: row.get::<_, i64>(1)? != 0,
-                size_limit_enabled: row.get::<_, Option<i64>>(2)?.map(|v| v != 0),
-                size_limit_gb: row.get(3)?,
+                hidden: row.get::<_, i64>(2)? != 0,
+                excluded: row.get::<_, i64>(3)? != 0,
+                size_limit_enabled: row.get::<_, Option<i64>>(4)?.map(|v| v != 0),
+                size_limit_gb: row.get(5)?,
             })
         })?;
         let mut out = Vec::new();
@@ -320,15 +332,19 @@ impl Database {
         let key = normalize_project_key(Path::new(&settings.path));
         let conn = self.conn.lock().expect("db mutex poisoned");
         conn.execute(
-            r#"INSERT INTO project_settings (path, never_clean, size_limit_enabled, size_limit_gb)
-               VALUES (?1, ?2, ?3, ?4)
+            r#"INSERT INTO project_settings (path, never_clean, hidden, excluded, size_limit_enabled, size_limit_gb)
+               VALUES (?1, ?2, ?3, ?4, ?5, ?6)
                ON CONFLICT(path) DO UPDATE SET
                  never_clean = excluded.never_clean,
+                 hidden = excluded.hidden,
+                 excluded = excluded.excluded,
                  size_limit_enabled = excluded.size_limit_enabled,
                  size_limit_gb = excluded.size_limit_gb"#,
             params![
                 key,
                 settings.never_clean as i64,
+                settings.hidden as i64,
+                settings.excluded as i64,
                 settings.size_limit_enabled.map(|b| b as i64),
                 settings.size_limit_gb,
             ],
@@ -336,6 +352,8 @@ impl Database {
         Ok(ProjectSettings {
             path: key,
             never_clean: settings.never_clean,
+            hidden: settings.hidden,
+            excluded: settings.excluded,
             size_limit_enabled: settings.size_limit_enabled,
             size_limit_gb: settings.size_limit_gb,
         })

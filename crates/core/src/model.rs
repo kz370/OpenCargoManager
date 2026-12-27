@@ -355,6 +355,8 @@ impl Default for AutoCleanConfig {
 pub struct ProjectSettings {
     pub path: String,
     pub never_clean: bool,
+    pub hidden: bool,
+    pub excluded: bool,
     pub size_limit_enabled: Option<bool>,
     pub size_limit_gb: Option<f64>,
 }

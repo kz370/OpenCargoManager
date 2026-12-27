@@ -143,6 +143,17 @@ pub fn evaluate_rules(
             continue;
         }
 
+        // Rule: Excluded projects are skipped completely
+        if ps.map(|s| s.excluded).unwrap_or(false) {
+            skipped.push(RuleSkip {
+                project_id: proj.id,
+                project_name: proj.name.clone(),
+                path: proj.target_path.clone(),
+                reason: "Excluded from scanning and auto clean.".into(),
+            });
+            continue;
+        }
+
         // Rule: Never clean pin always wins
         if ps.map(|s| s.never_clean).unwrap_or(false) {
             skipped.push(RuleSkip {

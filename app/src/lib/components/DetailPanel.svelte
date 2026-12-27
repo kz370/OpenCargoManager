@@ -37,6 +37,8 @@
     void onSaveProjectSettings({
       path: project.rootPath,
       neverClean,
+      hidden: projectSettings?.hidden ?? false,
+      excluded: projectSettings?.excluded ?? false,
       sizeLimitEnabled: projectSettings?.sizeLimitEnabled ?? null,
       sizeLimitGb: projectSettings?.sizeLimitGb ?? null,
     });
@@ -50,6 +52,8 @@
     void onSaveProjectSettings({
       path: project.rootPath,
       neverClean: projectSettings?.neverClean ?? false,
+      hidden: projectSettings?.hidden ?? false,
+      excluded: projectSettings?.excluded ?? false,
       sizeLimitEnabled: enabled,
       sizeLimitGb: enabled ? gb : projectSettings?.sizeLimitGb ?? null,
     });
@@ -62,6 +66,8 @@
     void onSaveProjectSettings({
       path: project.rootPath,
       neverClean: projectSettings?.neverClean ?? false,
+      hidden: projectSettings?.hidden ?? false,
+      excluded: projectSettings?.excluded ?? false,
       sizeLimitEnabled: true,
       sizeLimitGb: parsed,
     });
