@@ -1,0 +1,399 @@
+<script lang="ts">
+  import type { Item, ProjectRecord } from '../types';
+  import { formatBytes, formatRelativeTime, kindLabel } from '../format';
+  import SafetyBadge from './SafetyBadge.svelte';
+
+  let {
+    project,
+    selectedItemIds,
+    onToggleItem,
+    onRescue,
+    onClose,
+    drawer = false,
+  }: {
+    project: ProjectRecord | null;
+    selectedItemIds: Set<number>;
+    onToggleItem: (item: Item) => void;
+    onRescue: (project: ProjectRecord) => void;
+    onClose: () => void;
+    drawer?: boolean;
+  } = $props();
+
+  const sortedItems = $derived.by(() => {
+    if (!project) return [];
+    return [...project.items].sort((a, b) => {
+      if (a.kind === 'incremental' && b.kind !== 'incremental') return 1;
+      if (b.kind === 'incremental' && a.kind !== 'incremental') return -1;
+      return b.bytes - a.bytes;
+    });
+  });
+
+  function itemLabel(item: Item): string {
+    if (item.kind === 'incremental') {
+      const p = item.profile ?? 'build';
+      return item.targetTriple ? `${item.targetTriple}/${p}/incremental` : `${p}/incremental`;
+    }
+    if (item.targetTriple && item.profile) return `${item.targetTriple}/${item.profile}`;
+    if (item.profile) return item.profile;
+    return kindLabel(item.kind);
+  }
+</script>
+
+{#if drawer && project}
+  <div class="drawer-backdrop" onclick={onClose} role="presentation"></div>
+{/if}
+
+<aside class="detail" class:drawer aria-label="Project details">
+  {#if !project}
+    <div class="empty">
+      <p class="muted">Select a project to inspect profiles, target triples, and artifacts.</p>
+    </div>
+  {:else}
+    <div class="header">
+      <div class="title-row">
+        <h2 class="title" title={project.name}>{project.name}</h2>
+        <button type="button" class="btn btn-ghost btn-sm" onclick={onClose} aria-label="Close detail panel">
+          <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6">
+            <path d="M4 4l8 8M12 4l-8 8" stroke-linecap="round" />
+          </svg>
+        </button>
+      </div>
+      <div class="total num">{formatBytes(project.totalBytes)}</div>
+      <div class="tags">
+        <SafetyBadge safety={project.safety} inUse={project.inUse} />
+        {#if project.isTauri}<span class="tag">Tauri</span>{/if}
+        {#if project.isWorkspace}<span class="tag">Workspace</span>{/if}
+        {#if project.isOrphan}<span class="tag">Orphaned</span>{/if}
+      </div>
+      <div class="meta muted">Last modified {formatRelativeTime(project.lastModified)}</div>
+    </div>
+
+    {#if project.inUse && project.inUseReason}
+      <div class="callout callout-danger">
+        <strong>Busy:</strong> {project.inUseReason}
+      </div>
+    {/if}
+
+    <section class="section">
+      <h3 class="section-title">Paths</h3>
+      <div class="path-block">
+        <span class="path-label muted">Target</span>
+        <div class="mono path-val" title={project.targetPath}>{project.targetPath}</div>
+      </div>
+      {#if !project.isOrphan}
+        <div class="path-block">
+          <span class="path-label muted">Project</span>
+          <div class="mono path-val" title={project.rootPath}>{project.rootPath}</div>
+        </div>
+      {/if}
+      {#if project.sharedProjects.length > 1}
+        <div class="callout callout-warn">
+          <strong>Shared target</strong> used by {project.sharedProjects.length} projects:
+          <ul class="shared-list">
+            {#each project.sharedProjects as sp (sp)}
+              <li class="mono">{sp}</li>
+            {/each}
+          </ul>
+        </div>
+      {/if}
+    </section>
+
+    <section class="section">
+      <h3 class="section-title">Breakdown</h3>
+      {#if sortedItems.length === 0}
+        <p class="muted small">No deletable profile or incremental folders found.</p>
+      {:else}
+        <div class="item-list">
+          {#each sortedItems as item (item.id)}
+            {@const disabled = item.safety === 'keep' || item.inUse}
+            {@const checked = selectedItemIds.has(item.id)}
+            <label class="item-row" class:disabled class:checked class:indent={item.kind === 'incremental'}>
+              <input
+                type="checkbox"
+                class="checkbox"
+                {checked}
+                {disabled}
+                onchange={() => onToggleItem(item)}
+              />
+              <div class="item-info">
+                <div class="item-top">
+                  <span class="item-name mono">{itemLabel(item)}</span>
+                  <span class="item-size num">{formatBytes(item.bytes)}</span>
+                </div>
+                <div class="item-bottom">
+                  <SafetyBadge safety={item.safety} inUse={item.inUse} />
+                </div>
+                <div class="item-note muted">{item.note}</div>
+              </div>
+            </label>
+          {/each}
+        </div>
+      {/if}
+    </section>
+
+    {#if project.artifacts.length > 0}
+      <section class="section">
+        <h3 class="section-title">Rescuable artifacts ({project.artifacts.length})</h3>
+        <div class="artifact-list">
+          {#each project.artifacts as art (art.path)}
+            <div class="artifact-row">
+              <span class="mono art-name" title={art.path}>{art.name}</span>
+              <span class="num muted">{formatBytes(art.bytes)}</span>
+            </div>
+          {/each}
+        </div>
+        <button type="button" class="btn btn-sm rescue-btn" onclick={() => onRescue(project)}>
+          Rescue {project.artifacts.length} {project.artifacts.length === 1 ? 'file' : 'files'}
+        </button>
+      </section>
+    {/if}
+  {/if}
+</aside>
+
+<style>
+  .drawer-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(15, 28, 31, 0.35);
+    z-index: 40;
+  }
+
+  .detail {
+    width: 316px;
+    flex-shrink: 0;
+    height: 100%;
+    overflow-y: auto;
+    background: var(--surface);
+    border-left: 1px solid var(--line);
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+
+  .detail.drawer {
+    position: fixed;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 50;
+    width: min(360px, 92vw);
+    box-shadow: var(--shadow-dialog);
+  }
+
+  .empty {
+    margin: auto;
+    text-align: center;
+    padding: 24px;
+    font-size: 13px;
+  }
+
+  .header {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding-bottom: 12px;
+    border-bottom: 1px solid var(--line-subtle);
+  }
+
+  .title-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .title {
+    margin: 0;
+    font-size: 16px;
+    font-weight: 600;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .total {
+    font-size: 20px;
+    font-weight: 600;
+    text-align: left;
+    letter-spacing: -0.02em;
+  }
+
+  .tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    align-items: center;
+  }
+
+  .tag {
+    font-size: 12px;
+    padding: 1px 6px;
+    border-radius: 4px;
+    border: 1px solid var(--line);
+    color: var(--muted);
+    background: var(--surface-alt);
+  }
+
+  .meta {
+    font-size: 12px;
+  }
+
+  .section {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .section-title {
+    margin: 0;
+    font-size: 12px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--muted);
+  }
+
+  .path-block {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .path-label {
+    font-size: 11px;
+  }
+
+  .path-val {
+    word-break: break-all;
+    background: var(--surface-alt);
+    border: 1px solid var(--line-subtle);
+    border-radius: 4px;
+    padding: 4px 6px;
+  }
+
+  .callout {
+    padding: 8px 10px;
+    border-radius: 4px;
+    font-size: 12px;
+    border: 1px solid transparent;
+  }
+
+  .callout-danger {
+    background: var(--danger-soft);
+    border-color: color-mix(in srgb, var(--danger) 30%, transparent);
+    color: var(--danger);
+  }
+
+  .callout-warn {
+    background: var(--warn-soft);
+    border-color: color-mix(in srgb, var(--warn) 30%, transparent);
+    color: var(--warn);
+  }
+
+  .shared-list {
+    margin: 4px 0 0;
+    padding-left: 16px;
+    word-break: break-all;
+  }
+
+  .item-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .item-row {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 8px;
+    border-radius: 4px;
+    border: 1px solid var(--line-subtle);
+    background: var(--surface);
+    cursor: pointer;
+    transition: border-color 120ms ease, background-color 120ms ease;
+  }
+
+  .item-row.indent {
+    margin-left: 12px;
+  }
+
+  .item-row:hover:not(.disabled) {
+    border-color: var(--line);
+    background: var(--surface-alt);
+  }
+
+  .item-row.checked {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+  }
+
+  .item-row.disabled {
+    opacity: 0.65;
+    cursor: not-allowed;
+  }
+
+  .item-info {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .item-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .item-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-weight: 500;
+  }
+
+  .item-size {
+    font-size: 12px;
+    font-weight: 600;
+  }
+
+  .item-note {
+    font-size: 12px;
+    line-height: 1.35;
+  }
+
+  .artifact-list {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .artifact-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 12px;
+    padding: 4px 6px;
+    background: var(--surface-alt);
+    border-radius: 4px;
+  }
+
+  .art-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .rescue-btn {
+    align-self: flex-start;
+  }
+
+  .small {
+    font-size: 12px;
+  }
+</style>
