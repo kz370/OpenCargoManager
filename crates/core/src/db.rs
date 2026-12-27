@@ -517,6 +517,36 @@ impl Database {
         Ok(())
     }
 
+    /// Updates only a project's `in_use` flag and reason (no sizing or timestamp churn).
+    pub fn update_project_in_use(
+        &self,
+        project_id: u64,
+        in_use: bool,
+        reason: Option<&str>,
+    ) -> Result<()> {
+        let conn = self.conn.lock().expect("db mutex poisoned");
+        conn.execute(
+            "UPDATE projects SET in_use = ?1, in_use_reason = ?2 WHERE id = ?3",
+            params![in_use as i64, reason, project_id as i64],
+        )?;
+        Ok(())
+    }
+
+    /// Updates only an item's `in_use` flag and reason (no sizing or timestamp churn).
+    pub fn update_item_in_use(
+        &self,
+        item_id: u64,
+        in_use: bool,
+        reason: Option<&str>,
+    ) -> Result<()> {
+        let conn = self.conn.lock().expect("db mutex poisoned");
+        conn.execute(
+            "UPDATE items SET in_use = ?1, in_use_reason = ?2 WHERE id = ?3",
+            params![in_use as i64, reason, item_id as i64],
+        )?;
+        Ok(())
+    }
+
     /// Removes projects strictly under `root_path` whose `target_path` is NOT in `keep_targets`.
     /// Only called after a scan of `root_path` completed without cancellation or error.
     pub fn prune_projects_under_root_except(

@@ -52,4 +52,4 @@ Name: "{autodesktop}\{#AppName}"; Filename: "{app}\ocm.exe"; WorkingDir: "{app}"
 Name: "{autoprograms}\{#AppName} CLI"; Filename: "{app}\ocmc.exe"; IconFilename: "{app}\ocmc.exe"; WorkingDir: "{app}"
 
 [Run]
-Filename: "{app}\ocm.exe"; Description: "Launch {#AppName}"; WorkingDir: "{app}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\ocm.exe"; Description: "Launch {#AppName}"; WorkingDir: "{app}"; Flags: nowait postinstall skipifsilent runasoriginaluser

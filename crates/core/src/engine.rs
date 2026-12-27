@@ -779,6 +779,68 @@ impl Engine {
         })
     }
 
+    /// Lightweight live check for projects/cache items currently marked `in_use`.
+    /// Returns immediately without snapshotting processes when nothing is marked busy.
+    /// Returns `true` if any `in_use` flag or reason changed.
+    pub fn recheck_in_use_states(&self) -> Result<bool> {
+        let projects = self.db.list_projects(&ProjectFilter::default())?;
+        let cache_items = self.db.list_cache_items()?;
+
+        let busy_projects: Vec<_> = projects
+            .into_iter()
+            .filter(|p| p.in_use || p.items.iter().any(|i| i.in_use))
+            .collect();
+        let busy_cache: Vec<_> = cache_items.into_iter().filter(|i| i.in_use).collect();
+
+        if busy_projects.is_empty() && busy_cache.is_empty() {
+            return Ok(false);
+        }
+
+        let monitor = ProcessMonitor::new();
+        let build_reason = monitor.has_any_build_process();
+        let mut changed = false;
+
+        for proj in busy_projects {
+            let proj_root = if proj.is_orphan {
+                None
+            } else {
+                Some(proj.root_path.as_path())
+            };
+            let live_reason = monitor.check_path_in_use(proj_root, &proj.target_path);
+            let live_busy = live_reason.is_some();
+            if live_busy != proj.in_use || live_reason != proj.in_use_reason {
+                self.db
+                    .update_project_in_use(proj.id, live_busy, live_reason.as_deref())?;
+                changed = true;
+            }
+            for item in proj.items {
+                if !item.in_use {
+                    continue;
+                }
+                let item_reason = monitor
+                    .check_path_in_use(proj_root, &item.path)
+                    .or_else(|| live_reason.clone());
+                let item_busy = item_reason.is_some();
+                if item_busy != item.in_use || item_reason != item.in_use_reason {
+                    self.db
+                        .update_item_in_use(item.id, item_busy, item_reason.as_deref())?;
+                    changed = true;
+                }
+            }
+        }
+
+        for item in busy_cache {
+            let live_busy = build_reason.is_some();
+            if live_busy != item.in_use || build_reason != item.in_use_reason {
+                self.db
+                    .update_item_in_use(item.id, live_busy, build_reason.as_deref())?;
+                changed = true;
+            }
+        }
+
+        Ok(changed)
+    }
+
     // --- Planning & Cleaning ---
 
     pub fn build_plan(&self, item_ids: &[u64]) -> Result<CleanPlan> {

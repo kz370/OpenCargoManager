@@ -235,6 +235,17 @@ fn spawn_watch_worker(app: AppHandle, engine: Arc<Engine>, rx: mpsc::Receiver<Pa
     });
 }
 
+/// Zero-overhead background poll that clears stale `in_use` badges within ~15s after a build
+/// or running app exits. Does NOT snapshot processes when nothing is currently marked `in_use`.
+fn spawn_in_use_poller(app: AppHandle, engine: Arc<Engine>) {
+    std::thread::spawn(move || loop {
+        std::thread::sleep(Duration::from_secs(15));
+        if let Ok(true) = engine.recheck_in_use_states() {
+            let _ = app.emit("watch:updated", ());
+        }
+    });
+}
+
 /// Background auto-clean scheduler. Does nothing when `auto_clean.enabled` is false (default).
 fn spawn_auto_clean_scheduler(app: AppHandle, engine: Arc<Engine>) {
     std::thread::spawn(move || loop {
@@ -1456,7 +1467,8 @@ pub fn run() {
             let _ = sync_mcp_server(&state);
             app.manage(state);
             spawn_watch_worker(app.handle().clone(), Arc::clone(&engine), watch_rx);
-            spawn_auto_clean_scheduler(app.handle().clone(), engine);
+            spawn_auto_clean_scheduler(app.handle().clone(), Arc::clone(&engine));
+            spawn_in_use_poller(app.handle().clone(), engine);
 
             // Build system tray icon & menu
             let show_item =
