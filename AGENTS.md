@@ -104,3 +104,9 @@ These rules apply to every code change, feature, bug fix, and refactoring.
 - After completing and verifying a requested change (quality gates green, specs synced, and release notes updated when applicable), **always commit and push** to the current working branch without waiting to be asked again.
 - Follow Conventional Commits (`feat:`, `fix:`, `docs:`, `chore:`).
 - Never push directly to `main` unless the user explicitly asks.
+
+## 8. GitHub Build & Release Watch Mandate (binding)
+
+- Whenever you trigger a GitHub Actions build, website deployment, or release (e.g., pushing a `v*` tag or running `gh workflow run`), **always watch the workflow run until it completes**.
+- If any job fails, immediately fetch the failure logs, fix the root cause, commit & push the fix, and re-trigger the workflow/tag — repeating until all jobs pass green.
+- Only report completion once the workflow run succeeds (include the live run/release/Pages URLs).
