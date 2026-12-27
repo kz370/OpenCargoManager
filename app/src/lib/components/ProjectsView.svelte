@@ -261,7 +261,7 @@
   }
 
   function isClean(p: ProjectRecord): boolean {
-    return !p.hasTarget && p.totalBytes === 0 && p.items.length === 0;
+    return p.totalBytes === 0 && p.items.length === 0;
   }
 
   const tabCounts = $derived.by(() => {

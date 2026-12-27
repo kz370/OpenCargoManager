@@ -14,9 +14,23 @@
 
   const label = $derived(inUse ? 'In use' : clean ? 'Clean' : safetyLabel(safety));
   const tone = $derived(inUse ? 'inUse' : clean ? 'clean' : safety);
+  const tooltip = $derived.by(() => {
+    if (inUse) return 'A running process is using this target folder — close it before cleaning.';
+    if (clean) return 'No build output to clean (0 B).';
+    switch (safety) {
+      case 'safe':
+        return 'Safe to remove — Cargo rebuilds this automatically.';
+      case 'slowRebuild':
+        return 'Safe to remove, but the next build will take longer.';
+      case 'needsInternet':
+        return 'Removing this requires internet access to re-download crates or toolchains.';
+      case 'keep':
+        return 'Protected — do not delete, or nothing cleanable here.';
+    }
+  });
 </script>
 
-<span class="badge badge-{tone}" data-tooltip={label}>
+<span class="badge badge-{tone}" data-tooltip={tooltip}>
   {#if inUse}
     <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
       <circle cx="8" cy="8" r="5.5" />

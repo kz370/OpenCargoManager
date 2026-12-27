@@ -118,7 +118,7 @@
         <SafetyBadge
           safety={project.safety}
           inUse={project.inUse}
-          clean={!project.hasTarget && project.totalBytes === 0 && project.items.length === 0}
+          clean={project.totalBytes === 0 && project.items.length === 0}
         />
         {#if project.isTauri || project.isWorkspace || project.isOrphan}
           <span class="tag-group">
