@@ -2434,6 +2434,7 @@ dependencies = [
  "clap",
  "ocm-core",
  "serde_json",
+ "tauri-winres",
  "tracing",
  "tracing-subscriber",
 ]
