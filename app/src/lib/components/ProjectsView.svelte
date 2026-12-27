@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy, onMount } from 'svelte';
+  import { onDestroy, onMount, tick } from 'svelte';
   import { scale } from 'svelte/transition';
   import { cubicOut } from 'svelte/easing';
   import type { EditorEntry, Item, ProjectRecord, ProjectSettings, Safety } from '../types';
@@ -57,6 +57,8 @@
       commandId:
         | 'tauri_dev'
         | 'tauri_build'
+        | 'cargo_tauri_dev'
+        | 'cargo_tauri_build'
         | 'cargo_check'
         | 'cargo_build'
         | 'cargo_build_release'
@@ -115,7 +117,29 @@
     flipSub: boolean;
     flipSubY: boolean;
   } | null>(null);
+  let ctxMenuEl = $state<HTMLDivElement | null>(null);
   let openSubmenu = $state<'editor' | 'clean' | 'commands' | null>(null);
+  let subPos = $state<{ x: number; y: number } | null>(null);
+  let subMenuEl = $state<HTMLDivElement | null>(null);
+  let subCloseTimer: ReturnType<typeof setTimeout> | null = null;
+
+  function cancelSubClose() {
+    if (subCloseTimer) {
+      clearTimeout(subCloseTimer);
+      subCloseTimer = null;
+    }
+  }
+
+  function scheduleSubClose(kind: 'editor' | 'clean' | 'commands') {
+    cancelSubClose();
+    subCloseTimer = setTimeout(() => {
+      if (openSubmenu === kind) {
+        openSubmenu = null;
+        subPos = null;
+      }
+      subCloseTimer = null;
+    }, 120);
+  }
 
   const hasActiveFilters = $derived(
     query.trim().length > 0 || safetyFilter !== 'all' || typeFilter !== 'all'
@@ -511,7 +535,7 @@
     ];
   }
 
-  function openContextMenu(e: MouseEvent, proj: ProjectRecord) {
+  async function openContextMenu(e: MouseEvent, proj: ProjectRecord) {
     e.preventDefault();
     e.stopPropagation();
     const isMulti = selectedProjectIds.size > 1 && selectedProjectIds.has(proj.id);
@@ -520,19 +544,76 @@
       anchorProjectId = proj.id;
       onSelectProject(proj);
     }
-    const menuW = 240;
-    const menuH = isMulti ? 310 : 426;
-    const x = Math.min(e.clientX, Math.max(8, window.innerWidth - menuW - 8));
-    const y = Math.min(e.clientY, Math.max(8, window.innerHeight - menuH - 8));
-    const flipSub = x + menuW + 276 > window.innerWidth;
-    const flipSubY = y + 430 > window.innerHeight;
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const margin = 8;
+    const estW = 240;
+    const estH = isMulti ? 310 : 500;
     openSubmenu = null;
-    ctxMenu = { proj, x, y, multi: isMulti, flipSub, flipSubY };
+    subPos = null;
+    ctxMenu = {
+      proj,
+      x: Math.min(e.clientX, Math.max(margin, vw - estW - margin)),
+      y: Math.min(e.clientY, Math.max(margin, vh - estH - margin)),
+      multi: isMulti,
+      flipSub: e.clientX + estW + 276 > vw,
+      flipSubY: e.clientY + 430 > vh,
+    };
+    await tick();
+    if (!ctxMenu || !ctxMenuEl) return;
+    // Use offsetWidth/offsetHeight so active scale() transitions cannot skew menu measurements.
+    const menuW = ctxMenuEl.offsetWidth || estW;
+    const menuH = Math.min(ctxMenuEl.scrollHeight || ctxMenuEl.offsetHeight || estH, vh - margin * 2);
+    const maxX = Math.max(margin, vw - menuW - margin);
+    const maxY = Math.max(margin, vh - menuH - margin);
+    const minY = Math.min(42, maxY);
+    const clampedX = Math.max(margin, Math.min(maxX, e.clientX));
+    const clampedY = Math.max(minY, Math.min(maxY, e.clientY));
+    ctxMenu = {
+      ...ctxMenu,
+      x: clampedX,
+      y: clampedY,
+      flipSub: clampedX + menuW + 290 > vw,
+      flipSubY: clampedY + 460 > vh,
+    };
+  }
+
+  async function showSubmenu(kind: 'editor' | 'clean' | 'commands', trigger: EventTarget | null) {
+    cancelSubClose();
+    openSubmenu = kind;
+    if (!(trigger instanceof HTMLElement)) {
+      subPos = null;
+      return;
+    }
+    const row = trigger.getBoundingClientRect();
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const margin = 8;
+    const estW = kind === 'commands' ? 276 : 240;
+    const initialX = row.right + 4 + estW <= vw - margin ? row.right + 4 : Math.max(margin, row.left - estW - 4);
+    subPos = { x: initialX, y: Math.max(margin, Math.min(vh - 200, row.top - 5)) };
+    await tick();
+    if (openSubmenu !== kind || !subMenuEl) return;
+    const subW = subMenuEl.offsetWidth || estW;
+    const subH = Math.min(subMenuEl.scrollHeight || subMenuEl.offsetHeight || 200, vh - margin * 2);
+    const fitsRight = row.right + 4 + subW <= vw - margin;
+    const fitsLeft = row.left - 4 - subW >= margin;
+    const finalX = fitsRight
+      ? row.right + 4
+      : fitsLeft
+        ? row.left - 4 - subW
+        : Math.max(margin, Math.min(vw - subW - margin, row.left));
+    const maxTop = Math.max(margin, vh - subH - margin);
+    const minTop = Math.min(42, maxTop);
+    const finalY = Math.max(minTop, Math.min(maxTop, row.top - 5));
+    subPos = { x: finalX, y: finalY };
   }
 
   function closeMenu() {
+    cancelSubClose();
     ctxMenu = null;
     openSubmenu = null;
+    subPos = null;
   }
 
   function patchSetting(proj: ProjectRecord, patch: Partial<ProjectSettings>) {
@@ -576,6 +657,7 @@
   });
 
   onDestroy(() => {
+    cancelSubClose();
     window.removeEventListener('click', closeMenu);
     window.removeEventListener('keydown', onGlobalKeydown);
     window.removeEventListener('resize', closeMenu);
@@ -873,6 +955,7 @@
 
 {#if ctxMenu}
   <div
+    bind:this={ctxMenuEl}
     class="ctx-menu"
     role="menu"
     tabindex="-1"
@@ -888,8 +971,8 @@
         <div
           class="ctx-sub-wrap"
           role="none"
-          onmouseenter={() => (openSubmenu = 'clean')}
-          onmouseleave={() => openSubmenu === 'clean' && (openSubmenu = null)}
+          onmouseenter={(e) => void showSubmenu('clean', e.currentTarget)}
+          onmouseleave={() => scheduleSubClose('clean')}
         >
           <button
             type="button"
@@ -897,14 +980,28 @@
             role="menuitem"
             aria-haspopup="menu"
             aria-expanded={openSubmenu === 'clean'}
-            onclick={() => (openSubmenu = openSubmenu === 'clean' ? null : 'clean')}
+            onclick={(e) => {
+              if (openSubmenu === 'clean') {
+                openSubmenu = null;
+                subPos = null;
+              } else {
+                void showSubmenu('clean', e.currentTarget.parentElement);
+              }
+            }}
           >
             <Icon name="clean" size={14} />
             <span class="ctx-text">Clean ({selectedProjects.length})</span>
             <Icon name="chevronRight" size={13} />
           </button>
           {#if openSubmenu === 'clean'}
-            <div class={['ctx-submenu', ctxMenu.flipSub && 'flip']} role="menu">
+            <div
+              bind:this={subMenuEl}
+              class="ctx-submenu ctx-submenu-fixed"
+              role="menu"
+              tabindex="-1"
+              style={subPos ? `left: ${subPos.x}px; top: ${subPos.y}px;` : undefined}
+              onmouseenter={cancelSubClose}
+            >
               {#each ctxCleanOpts as opt (opt.key)}
                 <div class="tt-wrap-block" data-tooltip={opt.disabledReason}>
                   <button
@@ -1042,8 +1139,8 @@
       <div
         class="ctx-sub-wrap"
         role="none"
-        onmouseenter={() => (openSubmenu = 'commands')}
-        onmouseleave={() => openSubmenu === 'commands' && (openSubmenu = null)}
+        onmouseenter={(e) => void showSubmenu('commands', e.currentTarget)}
+        onmouseleave={() => scheduleSubClose('commands')}
       >
         <button
           type="button"
@@ -1051,14 +1148,28 @@
           role="menuitem"
           aria-haspopup="menu"
           aria-expanded={openSubmenu === 'commands'}
-          onclick={() => (openSubmenu = openSubmenu === 'commands' ? null : 'commands')}
+          onclick={(e) => {
+            if (openSubmenu === 'commands') {
+              openSubmenu = null;
+              subPos = null;
+            } else {
+              void showSubmenu('commands', e.currentTarget.parentElement);
+            }
+          }}
         >
           <Icon name="play" size={14} />
           <span class="ctx-text">Commands</span>
           <Icon name="chevronRight" size={13} />
         </button>
         {#if openSubmenu === 'commands'}
-          <div class={['ctx-submenu ctx-submenu-wide', ctxMenu.flipSub && 'flip', ctxMenu.flipSubY && 'flip-y']} role="menu">
+          <div
+            bind:this={subMenuEl}
+            class="ctx-submenu ctx-submenu-fixed ctx-submenu-wide"
+            role="menu"
+            tabindex="-1"
+            style={subPos ? `left: ${subPos.x}px; top: ${subPos.y}px;` : undefined}
+            onmouseenter={cancelSubClose}
+          >
             {#if ctxMenu.proj.isTauri}
               <button
                 type="button"
@@ -1078,6 +1189,20 @@
                 type="button"
                 class="ctx-item"
                 role="menuitem"
+                data-tooltip="cargo tauri dev"
+                onclick={() => {
+                  void onRunCommand(ctxMenu!.proj.rootPath, 'cargo_tauri_dev');
+                  closeMenu();
+                }}
+              >
+                <Icon name="play" size={14} />
+                <span class="ctx-text">Cargo Tauri dev</span>
+                <span class="ctx-meta mono">cargo tauri dev</span>
+              </button>
+              <button
+                type="button"
+                class="ctx-item"
+                role="menuitem"
                 data-tooltip="Build production Tauri bundle in a new terminal."
                 onclick={() => {
                   void onRunCommand(projectOpenRoot(ctxMenu!.proj.rootPath, true), 'tauri_build');
@@ -1087,6 +1212,20 @@
                 <Icon name="archive" size={14} />
                 <span class="ctx-text">Build Tauri app</span>
                 <span class="ctx-meta mono">tauri build</span>
+              </button>
+              <button
+                type="button"
+                class="ctx-item"
+                role="menuitem"
+                data-tooltip="cargo tauri build"
+                onclick={() => {
+                  void onRunCommand(ctxMenu!.proj.rootPath, 'cargo_tauri_build');
+                  closeMenu();
+                }}
+              >
+                <Icon name="archive" size={14} />
+                <span class="ctx-text">Cargo Tauri build</span>
+                <span class="ctx-meta mono">cargo tauri build</span>
               </button>
               <div class="ctx-sep"></div>
             {/if}
@@ -1239,8 +1378,8 @@
       <div
         class="ctx-sub-wrap"
         role="none"
-        onmouseenter={() => (openSubmenu = 'editor')}
-        onmouseleave={() => openSubmenu === 'editor' && (openSubmenu = null)}
+        onmouseenter={(e) => void showSubmenu('editor', e.currentTarget)}
+        onmouseleave={() => scheduleSubClose('editor')}
       >
         <button
           type="button"
@@ -1248,14 +1387,28 @@
           role="menuitem"
           aria-haspopup="menu"
           aria-expanded={openSubmenu === 'editor'}
-          onclick={() => (openSubmenu = openSubmenu === 'editor' ? null : 'editor')}
+          onclick={(e) => {
+            if (openSubmenu === 'editor') {
+              openSubmenu = null;
+              subPos = null;
+            } else {
+              void showSubmenu('editor', e.currentTarget.parentElement);
+            }
+          }}
         >
           <Icon name="code" size={14} />
           <span class="ctx-text">Open with editor</span>
           <Icon name="chevronRight" size={13} />
         </button>
         {#if openSubmenu === 'editor'}
-          <div class={['ctx-submenu', ctxMenu.flipSub && 'flip']} role="menu">
+          <div
+            bind:this={subMenuEl}
+            class="ctx-submenu ctx-submenu-fixed"
+            role="menu"
+            tabindex="-1"
+            style={subPos ? `left: ${subPos.x}px; top: ${subPos.y}px;` : undefined}
+            onmouseenter={cancelSubClose}
+          >
             {#each visibleEditors as ed (ed.id)}
               <button
                 type="button"
@@ -1297,8 +1450,8 @@
       <div
         class="ctx-sub-wrap"
         role="none"
-        onmouseenter={() => (openSubmenu = 'clean')}
-        onmouseleave={() => openSubmenu === 'clean' && (openSubmenu = null)}
+        onmouseenter={(e) => void showSubmenu('clean', e.currentTarget)}
+        onmouseleave={() => scheduleSubClose('clean')}
       >
         <button
           type="button"
@@ -1306,14 +1459,28 @@
           role="menuitem"
           aria-haspopup="menu"
           aria-expanded={openSubmenu === 'clean'}
-          onclick={() => (openSubmenu = openSubmenu === 'clean' ? null : 'clean')}
+          onclick={(e) => {
+            if (openSubmenu === 'clean') {
+              openSubmenu = null;
+              subPos = null;
+            } else {
+              void showSubmenu('clean', e.currentTarget.parentElement);
+            }
+          }}
         >
           <Icon name="clean" size={14} />
           <span class="ctx-text">Clean</span>
           <Icon name="chevronRight" size={13} />
         </button>
         {#if openSubmenu === 'clean'}
-          <div class={['ctx-submenu', ctxMenu.flipSub && 'flip']} role="menu">
+          <div
+            bind:this={subMenuEl}
+            class="ctx-submenu ctx-submenu-fixed"
+            role="menu"
+            tabindex="-1"
+            style={subPos ? `left: ${subPos.x}px; top: ${subPos.y}px;` : undefined}
+            onmouseenter={cancelSubClose}
+          >
             {#each ctxCleanOpts as opt (opt.key)}
               <div class="tt-wrap-block" data-tooltip={opt.disabledReason}>
                 <button
@@ -1735,19 +1902,22 @@
   .ctx-menu {
     position: fixed;
     z-index: 300;
-    min-width: 212px;
-    padding: 6px;
+    min-width: 218px;
+    max-width: calc(100vw - 16px);
+    max-height: calc(100vh - 16px);
+    overflow-y: auto;
+    padding: 5px;
     border-radius: var(--radius-md);
     background: var(--surface-solid);
     border: 1px solid var(--line);
     box-shadow: var(--shadow-dialog);
     display: flex;
     flex-direction: column;
-    gap: 2px;
+    gap: 1px;
   }
 
   .ctx-header {
-    padding: 5px 10px 6px;
+    padding: 4px 10px 5px;
     font-size: var(--text-sm);
     font-weight: 600;
     color: var(--muted);
@@ -1755,7 +1925,8 @@
     overflow: hidden;
     text-overflow: ellipsis;
     border-bottom: 1px solid var(--line-subtle);
-    margin-bottom: 3px;
+    margin-bottom: 2px;
+    flex-shrink: 0;
   }
 
   .ctx-item {
@@ -1763,7 +1934,7 @@
     align-items: center;
     gap: 9px;
     width: 100%;
-    height: var(--control-h-sm);
+    height: 27px;
     padding: 0 10px;
     border: 0;
     border-radius: var(--radius-sm);
@@ -1773,6 +1944,7 @@
     font-weight: 500;
     text-align: left;
     cursor: pointer;
+    flex-shrink: 0;
     transition: background-color 100ms ease;
   }
 
@@ -1788,8 +1960,9 @@
 
   .ctx-sep {
     height: 1px;
-    margin: var(--space-1) 6px;
+    margin: 3px 6px;
     background: var(--line-subtle);
+    flex-shrink: 0;
   }
 
   .ctx-accent {
@@ -1798,6 +1971,7 @@
 
   .ctx-sub-wrap {
     position: relative;
+    flex-shrink: 0;
   }
 
   .ctx-has-sub .ctx-text {
@@ -1816,38 +1990,28 @@
     font-size: var(--text-xs);
     color: var(--muted);
     margin-left: var(--space-2);
+    white-space: nowrap;
   }
 
   .ctx-submenu {
-    position: absolute;
-    top: -6px;
-    left: calc(100% + 4px);
+    position: fixed;
     min-width: 230px;
-    padding: 6px;
+    max-width: calc(100vw - 16px);
+    padding: 5px;
     border-radius: var(--radius-md);
     background: var(--surface-solid);
     border: 1px solid var(--line);
     box-shadow: var(--shadow-dialog);
     display: flex;
     flex-direction: column;
-    gap: 2px;
+    gap: 1px;
     max-height: calc(100vh - 16px);
     overflow-y: auto;
-    z-index: 310;
-  }
-
-  .ctx-submenu.flip {
-    left: auto;
-    right: calc(100% + 4px);
-  }
-
-  .ctx-submenu.flip-y {
-    top: auto;
-    bottom: -6px;
+    z-index: 320;
   }
 
   .ctx-submenu-wide {
-    min-width: 262px;
+    min-width: 286px;
   }
 
   .ctx-empty {

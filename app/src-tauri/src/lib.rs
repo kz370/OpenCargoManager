@@ -674,6 +674,31 @@ fn spawn_terminal_command(cwd: &std::path::Path, cmd_str: &str) -> Result<(), St
     Ok(())
 }
 
+fn resolve_tauri_dirs(root: &std::path::Path) -> (PathBuf, PathBuf) {
+    if root.join("tauri.conf.json").is_file() {
+        return (root.to_path_buf(), root.to_path_buf());
+    }
+    let direct = root.join("src-tauri");
+    if direct.join("tauri.conf.json").is_file() {
+        return (root.to_path_buf(), direct);
+    }
+    if let Ok(entries) = std::fs::read_dir(root) {
+        for entry in entries.flatten() {
+            let p = entry.path();
+            if p.is_dir() {
+                let nested = p.join("src-tauri");
+                if nested.join("tauri.conf.json").is_file() {
+                    return (p, nested);
+                }
+                if p.join("tauri.conf.json").is_file() {
+                    return (p.clone(), p);
+                }
+            }
+        }
+    }
+    (root.to_path_buf(), root.to_path_buf())
+}
+
 #[tauri::command]
 async fn run_project_command(path: String, command_id: String) -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(move || {
@@ -681,27 +706,43 @@ async fn run_project_command(path: String, command_id: String) -> Result<String,
         if !target.is_dir() {
             return Err("Project folder does not exist.".into());
         }
-        let is_cargo = command_id.starts_with("cargo_");
+        let is_cargo = command_id.starts_with("cargo_") && !command_id.starts_with("cargo_tauri_");
         if is_cargo && !target.join("Cargo.toml").is_file() {
             return Err("No Cargo.toml found in this project folder.".into());
         }
         // Strict allowlist: never execute arbitrary command strings from the UI.
-        let cmd_str = match command_id.as_str() {
-            "tauri_dev" => detect_tauri_runner(&target, "dev"),
-            "tauri_build" => detect_tauri_runner(&target, "build"),
-            "cargo_check" => "cargo check",
-            "cargo_build" => "cargo build",
-            "cargo_build_release" => "cargo build --release",
-            "cargo_run" => "cargo run",
-            "cargo_test" => "cargo test",
-            "cargo_clippy" => "cargo clippy --all-targets",
-            "cargo_update" => "cargo update",
-            "cargo_clean" => "cargo clean",
-            "cargo_rebuild" => "cargo clean && cargo build",
-            "cargo_rebuild_release" => "cargo clean && cargo build --release",
+        let (cwd, cmd_str) = match command_id.as_str() {
+            "tauri_dev" => {
+                let (app_root, _) = resolve_tauri_dirs(&target);
+                let cmd = detect_tauri_runner(&app_root, "dev");
+                (app_root, cmd)
+            }
+            "tauri_build" => {
+                let (app_root, _) = resolve_tauri_dirs(&target);
+                let cmd = detect_tauri_runner(&app_root, "build");
+                (app_root, cmd)
+            }
+            "cargo_tauri_dev" => {
+                let (_, tauri_crate) = resolve_tauri_dirs(&target);
+                (tauri_crate, "cargo tauri dev")
+            }
+            "cargo_tauri_build" => {
+                let (_, tauri_crate) = resolve_tauri_dirs(&target);
+                (tauri_crate, "cargo tauri build")
+            }
+            "cargo_check" => (target.clone(), "cargo check"),
+            "cargo_build" => (target.clone(), "cargo build"),
+            "cargo_build_release" => (target.clone(), "cargo build --release"),
+            "cargo_run" => (target.clone(), "cargo run"),
+            "cargo_test" => (target.clone(), "cargo test"),
+            "cargo_clippy" => (target.clone(), "cargo clippy --all-targets"),
+            "cargo_update" => (target.clone(), "cargo update"),
+            "cargo_clean" => (target.clone(), "cargo clean"),
+            "cargo_rebuild" => (target.clone(), "cargo clean && cargo build"),
+            "cargo_rebuild_release" => (target.clone(), "cargo clean && cargo build --release"),
             _ => return Err("Unsupported project command.".into()),
         };
-        spawn_terminal_command(&target, cmd_str)?;
+        spawn_terminal_command(&cwd, cmd_str)?;
         Ok(cmd_str.to_string())
     })
     .await

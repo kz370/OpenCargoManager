@@ -202,13 +202,18 @@ where
                     for mem in &info.workspace_members {
                         let resolved = resolve_workspace_members(&dir, mem);
                         for mdir in resolved {
+                            if mdir.join("tauri.conf.json").is_file()
+                                || mdir.join("src-tauri").join("tauri.conf.json").is_file()
+                            {
+                                tauri_parent_roots.insert(pkey.clone());
+                            }
                             let m_clean = canonical_clean(&mdir).unwrap_or(mdir);
                             workspace_member_roots.insert(norm_key(&m_clean));
                         }
                     }
                 }
 
-                // If this is `src-tauri/`, remember its parent as a Tauri app root (for workspace Tauri repos).
+                // If this is `src-tauri/`, remember its parent (and workspace grandparent) as Tauri app roots.
                 if is_tauri
                     && dir
                         .file_name()
@@ -218,6 +223,12 @@ where
                 {
                     if let Some(parent) = project_clean.parent() {
                         tauri_parent_roots.insert(norm_key(parent));
+                        if let Some(grandparent) = parent.parent() {
+                            let gp_key = norm_key(grandparent);
+                            if workspace_roots.contains(&gp_key) {
+                                tauri_parent_roots.insert(gp_key);
+                            }
+                        }
                     }
                 }
 

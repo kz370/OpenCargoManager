@@ -17,6 +17,13 @@ const SHOTS = {
     alt: 'OpenCargoManager Projects table with tabs, checkboxes, wrapped paths, and Last built column',
     caption: 'Full-width project table with All / Not clean / In use / Clean / Hidden / Excluded tabs and multi-select checkboxes.',
   },
+  contextmenu: {
+    name: 'Right-click menu',
+    light: 'website/assets/img/shot-context-menu-light.webp',
+    dark: 'website/assets/img/shot-context-menu-dark.webp',
+    alt: 'OpenCargoManager right-click project menu with Commands submenu showing Tauri dev, Cargo Tauri dev, build, test, clippy, and rebuild',
+    caption: 'Right-click any project for quick Clean, Open with editor, and Commands submenus (Tauri dev, cargo tauri dev, check, build, test, clippy, and rebuild).',
+  },
   detail: {
     name: 'Detail panel',
     light: 'website/assets/img/shot-projects-detail-light.webp',

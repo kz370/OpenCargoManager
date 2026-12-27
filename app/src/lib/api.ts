@@ -72,6 +72,8 @@ export const api = {
     commandId:
       | 'tauri_dev'
       | 'tauri_build'
+      | 'cargo_tauri_dev'
+      | 'cargo_tauri_build'
       | 'cargo_check'
       | 'cargo_build'
       | 'cargo_build_release'
