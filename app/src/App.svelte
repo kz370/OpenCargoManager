@@ -60,7 +60,7 @@
   let projectsQuery = $state('');
   let projectsSafetyFilter = $state<'all' | 'safe' | 'slowRebuild' | 'needsInternet' | 'keep'>('all');
   let projectsTypeFilter = $state<'all' | 'tauri' | 'workspace' | 'orphan'>('all');
-  let projectsHideInUse = $state(true);
+  let projectsHideInUse = $state(false);
   let projectsSortBy = $state<'size' | 'name' | 'modified' | 'safety'>('size');
   let projectsSortDesc = $state(true);
   let projectsScrollTop = $state(0);

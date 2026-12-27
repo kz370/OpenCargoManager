@@ -29,7 +29,7 @@
     query = $bindable(''),
     safetyFilter = $bindable('all'),
     typeFilter = $bindable('all'),
-    hideInUse = $bindable(true),
+    hideInUse = $bindable(false),
     sortBy = $bindable('size'),
     sortDesc = $bindable(true),
     scrollTop = $bindable(0),
@@ -120,8 +120,8 @@
   }
 
   function selectRangeTo(targetId: number, keepExisting: boolean) {
-    const startIdx = filtered.findIndex((p) => p.id === anchorProjectId);
-    const endIdx = filtered.findIndex((p) => p.id === targetId);
+    const startIdx = orderedRows.findIndex((p) => p.id === anchorProjectId);
+    const endIdx = orderedRows.findIndex((p) => p.id === targetId);
     if (startIdx < 0 || endIdx < 0) {
       selectedProjectIds = new Set([targetId]);
       anchorProjectId = targetId;
@@ -131,7 +131,7 @@
     const hi = Math.max(startIdx, endIdx);
     const next = keepExisting ? new Set(selectedProjectIds) : new Set<number>();
     for (let i = lo; i <= hi; i++) {
-      next.add(filtered[i].id);
+      next.add(orderedRows[i].id);
     }
     selectedProjectIds = next;
   }
@@ -303,8 +303,23 @@
     return list;
   });
 
+  const groupedNotClean = $derived.by(() => {
+    if (activeTab !== 'notClean' || hideInUse) return null;
+    const idle = filtered.filter((p) => !p.inUse);
+    const busy = filtered.filter((p) => p.inUse);
+    if (busy.length === 0) return null;
+    return [
+      { key: 'idle', label: 'Ready to clean', count: idle.length, items: idle, busy: false },
+      { key: 'busy', label: 'In use', count: busy.length, items: busy, busy: true },
+    ].filter((g) => g.items.length > 0);
+  });
+
+  const orderedRows = $derived(
+    groupedNotClean ? groupedNotClean.flatMap((g) => g.items) : filtered
+  );
+
   const selectedProjects = $derived(
-    filtered.filter((p) => selectedProjectIds.has(p.id))
+    orderedRows.filter((p) => selectedProjectIds.has(p.id))
   );
   const allVisibleSelected = $derived(
     filtered.length > 0 && filtered.every((p) => selectedProjectIds.has(p.id))
@@ -333,14 +348,14 @@
   function handleRowKeydown(e: KeyboardEvent, idx: number, proj: ProjectRecord) {
     if (e.key === 'ArrowDown') {
       e.preventDefault();
-      const next = filtered[Math.min(idx + 1, filtered.length - 1)];
+      const next = orderedRows[Math.min(idx + 1, orderedRows.length - 1)];
       if (next) {
         onSelectProject(next);
         document.getElementById(`proj-row-${next.id}`)?.focus();
       }
     } else if (e.key === 'ArrowUp') {
       e.preventDefault();
-      const prev = filtered[Math.max(idx - 1, 0)];
+      const prev = orderedRows[Math.max(idx - 1, 0)];
       if (prev) {
         onSelectProject(prev);
         document.getElementById(`proj-row-${prev.id}`)?.focus();
@@ -574,57 +589,126 @@
           </tr>
         </thead>
         <tbody>
-          {#each filtered as proj, idx (proj.id || proj.targetPath)}
-            <tr
-              id="proj-row-{proj.id}"
-              tabindex="0"
-              class={[
-                activeProjectId === proj.id && 'active',
-                selectedProjectIds.has(proj.id) && 'selected',
-                proj.inUse && 'in-use',
-              ]}
-              onclick={(e) => handleRowClick(e, proj)}
-              oncontextmenu={(e) => openContextMenu(e, proj)}
-              onkeydown={(e) => handleRowKeydown(e, idx, proj)}
-            >
-              <td class="col-check" onclick={(e) => e.stopPropagation()}>
-                <Checkbox
-                  checked={selectedProjectIds.has(proj.id)}
-                  ariaLabel="Select {proj.name}"
-                  onclick={(e) => toggleProjectCheck(proj, e)}
-                />
-              </td>
-              <td class="col-name">
-                <div class="name-line">
-                  <span class="proj-name" title={proj.name}>{proj.name}</span>
-                  {#if proj.isTauri}<span class="tag">Tauri</span>{/if}
-                  {#if proj.isWorkspace}<span class="tag">WS</span>{/if}
-                  {#if proj.isOrphan}<span class="tag">Orphan</span>{/if}
-                  {#if settingsFor(proj)?.neverClean}<span class="tag tag-accent">Pinned</span>{/if}
-                  {#if proj.sharedProjects.length > 1}
-                    <span class="tag" title="Shared across {proj.sharedProjects.length} projects">
-                      Shared ({proj.sharedProjects.length})
-                    </span>
-                  {/if}
-                  {#if proj.artifacts.length > 0}
-                    <span class="tag" title="{proj.artifacts.length} rescuable artifact(s)">
-                      {proj.artifacts.length} pkg
-                    </span>
-                  {/if}
-                </div>
-                <div class="mono muted proj-path" title={proj.targetPath}>{proj.targetPath}</div>
-              </td>
-              <td class="num col-size">{formatBytes(proj.totalBytes)}</td>
-              <td class="col-used muted">{formatRelativeTime(proj.lastModified)}</td>
-              <td class="col-safety">
-                <SafetyBadge
-                  safety={proj.safety}
-                  inUse={proj.inUse}
-                  clean={isClean(proj)}
-                />
-              </td>
-            </tr>
-          {/each}
+          {#if groupedNotClean}
+            {#each groupedNotClean as group (group.key)}
+              <tr class="group-divider-row" aria-label={group.label}>
+                <td colspan="5">
+                  <div class={['group-divider', group.busy && 'busy']}>
+                    <span>{group.label}</span>
+                    <span class="tab-count num">{group.count}</span>
+                  </div>
+                </td>
+              </tr>
+              {#each group.items as proj (proj.id || proj.targetPath)}
+                <tr
+                  id="proj-row-{proj.id}"
+                  tabindex="0"
+                  class={[
+                    activeProjectId === proj.id && 'active',
+                    selectedProjectIds.has(proj.id) && 'selected',
+                    proj.inUse && 'in-use',
+                  ]}
+                  onclick={(e) => handleRowClick(e, proj)}
+                  oncontextmenu={(e) => openContextMenu(e, proj)}
+                  onkeydown={(e) =>
+                    handleRowKeydown(
+                      e,
+                      orderedRows.findIndex((x) => x.id === proj.id),
+                      proj
+                    )}
+                >
+                  <td class="col-check" onclick={(e) => e.stopPropagation()}>
+                    <Checkbox
+                      checked={selectedProjectIds.has(proj.id)}
+                      ariaLabel="Select {proj.name}"
+                      onclick={(e) => toggleProjectCheck(proj, e)}
+                    />
+                  </td>
+                  <td class="col-name">
+                    <div class="name-line">
+                      <span class="proj-name" title={proj.name}>{proj.name}</span>
+                      {#if proj.isTauri}<span class="tag">Tauri</span>{/if}
+                      {#if proj.isWorkspace}<span class="tag">WS</span>{/if}
+                      {#if proj.isOrphan}<span class="tag">Orphan</span>{/if}
+                      {#if settingsFor(proj)?.neverClean}<span class="tag tag-accent">Pinned</span>{/if}
+                      {#if proj.sharedProjects.length > 1}
+                        <span class="tag" title="Shared across {proj.sharedProjects.length} projects">
+                          Shared ({proj.sharedProjects.length})
+                        </span>
+                      {/if}
+                      {#if proj.artifacts.length > 0}
+                        <span class="tag" title="{proj.artifacts.length} rescuable artifact(s)">
+                          {proj.artifacts.length} pkg
+                        </span>
+                      {/if}
+                    </div>
+                    <div class="mono muted proj-path" title={proj.targetPath}>{proj.targetPath}</div>
+                  </td>
+                  <td class="num col-size">{formatBytes(proj.totalBytes)}</td>
+                  <td class="col-used muted">{formatRelativeTime(proj.lastModified)}</td>
+                  <td class="col-safety">
+                    <SafetyBadge
+                      safety={proj.safety}
+                      inUse={proj.inUse}
+                      clean={isClean(proj)}
+                    />
+                  </td>
+                </tr>
+              {/each}
+            {/each}
+          {:else}
+            {#each filtered as proj, idx (proj.id || proj.targetPath)}
+              <tr
+                id="proj-row-{proj.id}"
+                tabindex="0"
+                class={[
+                  activeProjectId === proj.id && 'active',
+                  selectedProjectIds.has(proj.id) && 'selected',
+                  proj.inUse && 'in-use',
+                ]}
+                onclick={(e) => handleRowClick(e, proj)}
+                oncontextmenu={(e) => openContextMenu(e, proj)}
+                onkeydown={(e) => handleRowKeydown(e, idx, proj)}
+              >
+                <td class="col-check" onclick={(e) => e.stopPropagation()}>
+                  <Checkbox
+                    checked={selectedProjectIds.has(proj.id)}
+                    ariaLabel="Select {proj.name}"
+                    onclick={(e) => toggleProjectCheck(proj, e)}
+                  />
+                </td>
+                <td class="col-name">
+                  <div class="name-line">
+                    <span class="proj-name" title={proj.name}>{proj.name}</span>
+                    {#if proj.isTauri}<span class="tag">Tauri</span>{/if}
+                    {#if proj.isWorkspace}<span class="tag">WS</span>{/if}
+                    {#if proj.isOrphan}<span class="tag">Orphan</span>{/if}
+                    {#if settingsFor(proj)?.neverClean}<span class="tag tag-accent">Pinned</span>{/if}
+                    {#if proj.sharedProjects.length > 1}
+                      <span class="tag" title="Shared across {proj.sharedProjects.length} projects">
+                        Shared ({proj.sharedProjects.length})
+                      </span>
+                    {/if}
+                    {#if proj.artifacts.length > 0}
+                      <span class="tag" title="{proj.artifacts.length} rescuable artifact(s)">
+                        {proj.artifacts.length} pkg
+                      </span>
+                    {/if}
+                  </div>
+                  <div class="mono muted proj-path" title={proj.targetPath}>{proj.targetPath}</div>
+                </td>
+                <td class="num col-size">{formatBytes(proj.totalBytes)}</td>
+                <td class="col-used muted">{formatRelativeTime(proj.lastModified)}</td>
+                <td class="col-safety">
+                  <SafetyBadge
+                    safety={proj.safety}
+                    inUse={proj.inUse}
+                    clean={isClean(proj)}
+                  />
+                </td>
+              </tr>
+            {/each}
+          {/if}
         </tbody>
       </table>
     {/if}
@@ -1084,6 +1168,31 @@
 
   .data-table tbody tr.selected {
     box-shadow: inset 2px 0 0 var(--accent);
+  }
+
+  .data-table tbody tr.group-divider-row,
+  .data-table tbody tr.group-divider-row:hover {
+    background: var(--surface-alt);
+    cursor: default;
+  }
+
+  .data-table tbody tr.group-divider-row td {
+    padding: 6px var(--space-3);
+  }
+
+  .group-divider {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    font-size: var(--text-xs);
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--muted);
+  }
+
+  .group-divider.busy {
+    color: var(--danger);
   }
 
   .data-table td {
