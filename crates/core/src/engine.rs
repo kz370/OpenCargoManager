@@ -5,9 +5,9 @@ use crate::discovery::{discover_targets_with_config, scan_and_size_targets};
 use crate::error::{CoreError, Result};
 use crate::model::{
     AppSettings, AutoCleanConfig, AutoCleanRunResult, CleanEntryResult, CleanPlan,
-    CleanupHistoryRecord, CleanupSummary, DeleteMode, DiskUsageBreakdown, Exclusion, Item,
-    ProjectFilter, ProjectRecord, ProjectSettings, RescueResult, RuleReport, Safety, ScanDoneEvent,
-    ScanProgressEvent, ScanRoot, ToolchainInfo,
+    CleanupHistoryRecord, CleanupSummary, DeleteMode, DiskUsageBreakdown, EditorEntry, Exclusion,
+    Item, ProjectFilter, ProjectRecord, ProjectSettings, RescueResult, RuleReport, Safety,
+    ScanDoneEvent, ScanProgressEvent, ScanRoot, ToolchainInfo,
 };
 use crate::rules::{evaluate_rules, free_bytes_for_path};
 use crate::safety::ProcessMonitor;
@@ -135,6 +135,65 @@ impl Engine {
 
     pub fn set_project_settings(&self, settings: &ProjectSettings) -> Result<ProjectSettings> {
         self.db.upsert_project_settings(settings)
+    }
+
+    // --- Editors (auto-detected + customizable, persisted in settings) ---
+
+    pub fn list_editors(&self) -> Result<Vec<EditorEntry>> {
+        let saved: Vec<EditorEntry> = self
+            .db
+            .get_setting("editors_json")?
+            .and_then(|j| serde_json::from_str(&j).ok())
+            .unwrap_or_default();
+        let detected = detect_installed_editors();
+
+        let mut out: Vec<EditorEntry> = Vec::new();
+        let mut seen_ids = std::collections::HashSet::new();
+
+        for mut entry in saved {
+            seen_ids.insert(entry.id.clone());
+            if let Some(d) = detected.iter().find(|x| x.id == entry.id) {
+                entry.available = true;
+                if !entry.is_custom {
+                    entry.command = d.command.clone();
+                }
+            } else {
+                entry.available = command_exists(&entry.command);
+            }
+            out.push(entry);
+        }
+
+        for det in detected {
+            if seen_ids.insert(det.id.clone()) {
+                out.push(det);
+            }
+        }
+
+        Ok(out)
+    }
+
+    pub fn save_editors(&self, editors: &[EditorEntry]) -> Result<Vec<EditorEntry>> {
+        let mut sanitized = Vec::with_capacity(editors.len());
+        for e in editors {
+            let id = e.id.trim().to_string();
+            let name = e.name.trim().to_string();
+            let command = e.command.trim().to_string();
+            if id.is_empty() || name.is_empty() || command.is_empty() {
+                continue;
+            }
+            sanitized.push(EditorEntry {
+                id,
+                name,
+                command,
+                args: e.args.clone(),
+                hidden: e.hidden,
+                is_custom: e.is_custom,
+                available: command_exists(&e.command),
+            });
+        }
+        let json = serde_json::to_string(&sanitized)?;
+        self.db.set_setting("editors_json", &json)?;
+        Ok(sanitized)
     }
 
     pub fn list_scan_roots(&self) -> Result<Vec<ScanRoot>> {
@@ -735,4 +794,161 @@ fn cancelled_event(projects: usize, cache_items: usize, start: Instant) -> ScanD
         duration_ms: start.elapsed().as_millis() as u64,
         warnings: vec!["Scan cancelled by user.".into()],
     }
+}
+
+/// Checks if an executable exists either as a direct path or on `PATH`.
+pub fn command_exists(cmd: &str) -> bool {
+    let p = Path::new(cmd);
+    if p.is_absolute() || cmd.contains(std::path::MAIN_SEPARATOR) || cmd.contains('/') {
+        return p.is_file();
+    }
+    let Some(path_var) = std::env::var_os("PATH") else {
+        return false;
+    };
+    for dir in std::env::split_paths(&path_var) {
+        if dir.join(cmd).is_file() {
+            return true;
+        }
+        #[cfg(windows)]
+        {
+            for ext in ["exe", "cmd", "bat"] {
+                if dir.join(format!("{cmd}.{ext}")).is_file() {
+                    return true;
+                }
+            }
+        }
+    }
+    false
+}
+
+/// Detects common installed code editors without executing any shell commands.
+pub fn detect_installed_editors() -> Vec<EditorEntry> {
+    let local_app = std::env::var_os("LOCALAPPDATA")
+        .map(PathBuf::from)
+        .unwrap_or_default();
+    let prog_files = std::env::var_os("ProgramFiles")
+        .map(PathBuf::from)
+        .unwrap_or_default();
+
+    let candidates: Vec<(&str, &str, Vec<String>)> = vec![
+        (
+            "vscode",
+            "VS Code",
+            vec![
+                "code".into(),
+                local_app
+                    .join("Programs")
+                    .join("Microsoft VS Code")
+                    .join("Code.exe")
+                    .to_string_lossy()
+                    .to_string(),
+                prog_files
+                    .join("Microsoft VS Code")
+                    .join("Code.exe")
+                    .to_string_lossy()
+                    .to_string(),
+            ],
+        ),
+        (
+            "cursor",
+            "Cursor",
+            vec![
+                "cursor".into(),
+                local_app
+                    .join("Programs")
+                    .join("cursor")
+                    .join("Cursor.exe")
+                    .to_string_lossy()
+                    .to_string(),
+            ],
+        ),
+        (
+            "antigravity",
+            "Antigravity",
+            vec![
+                "antigravity".into(),
+                local_app
+                    .join("Programs")
+                    .join("Antigravity")
+                    .join("Antigravity.exe")
+                    .to_string_lossy()
+                    .to_string(),
+            ],
+        ),
+        (
+            "windsurf",
+            "Windsurf",
+            vec![
+                "windsurf".into(),
+                local_app
+                    .join("Programs")
+                    .join("Windsurf")
+                    .join("Windsurf.exe")
+                    .to_string_lossy()
+                    .to_string(),
+            ],
+        ),
+        (
+            "zed",
+            "Zed",
+            vec![
+                "zed".into(),
+                local_app
+                    .join("Programs")
+                    .join("Zed")
+                    .join("Zed.exe")
+                    .to_string_lossy()
+                    .to_string(),
+            ],
+        ),
+        (
+            "vscodium",
+            "VSCodium",
+            vec![
+                "codium".into(),
+                local_app
+                    .join("Programs")
+                    .join("VSCodium")
+                    .join("VSCodium.exe")
+                    .to_string_lossy()
+                    .to_string(),
+            ],
+        ),
+        (
+            "rustrover",
+            "RustRover",
+            vec!["rustrover64.exe".into(), "rustrover".into()],
+        ),
+        (
+            "sublime",
+            "Sublime Text",
+            vec![
+                "subl".into(),
+                prog_files
+                    .join("Sublime Text")
+                    .join("subl.exe")
+                    .to_string_lossy()
+                    .to_string(),
+            ],
+        ),
+    ];
+
+    let mut found = Vec::new();
+    for (id, name, paths) in candidates {
+        if let Some(cmd) = paths
+            .into_iter()
+            .find(|p| !p.is_empty() && command_exists(p))
+        {
+            found.push(EditorEntry {
+                id: id.into(),
+                name: name.into(),
+                command: cmd,
+                args: Vec::new(),
+                hidden: false,
+                is_custom: false,
+                available: true,
+            });
+        }
+    }
+    found
 }

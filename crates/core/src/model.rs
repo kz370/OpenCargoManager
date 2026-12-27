@@ -302,6 +302,19 @@ pub struct DiskUsageBreakdown {
     pub safe_bytes: u64,
 }
 
+/// Configured editor entry for the "Open with" right-click menu.
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct EditorEntry {
+    pub id: String,
+    pub name: String,
+    pub command: String,
+    pub args: Vec<String>,
+    pub hidden: bool,
+    pub is_custom: bool,
+    pub available: bool,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AppSettings {

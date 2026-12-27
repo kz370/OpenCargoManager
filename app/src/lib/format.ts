@@ -84,3 +84,14 @@ export function basename(path: string): string {
   const parts = path.split(/[\\/]/).filter(Boolean);
   return parts[parts.length - 1] ?? path;
 }
+
+/**
+ * Returns the true project root folder to open in Explorer, terminal, or editors.
+ * For Tauri projects where Cargo.toml lives in `src-tauri/`, returns the parent app folder.
+ */
+export function projectOpenRoot(rootPath: string, isTauri: boolean): string {
+  if (!isTauri) return rootPath;
+  const trimmed = rootPath.replace(/[\\/]+$/, '');
+  const match = trimmed.match(/^(.*)[\\/]src-tauri$/i);
+  return match && match[1] ? match[1] : rootPath;
+}

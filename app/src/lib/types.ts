@@ -203,6 +203,16 @@ export interface AutoCleanRunResult {
   summary: CleanupSummary | null;
 }
 
+export interface EditorEntry {
+  id: string;
+  name: string;
+  command: string;
+  args: string[];
+  hidden: boolean;
+  isCustom: boolean;
+  available: boolean;
+}
+
 export interface AppSettings {
   theme: string;
   deleteMode: DeleteMode;

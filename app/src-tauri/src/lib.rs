@@ -1,9 +1,9 @@
 use notify::{Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 use ocm_core::{
     AppSettings, AutoCleanConfig, AutoCleanRunResult, CleanPlan, CleanupHistoryRecord,
-    CleanupSummary, DeleteMode, DiskUsageBreakdown, Engine, Exclusion, Item, ProjectFilter,
-    ProjectRecord, ProjectSettings, RescueResult, RuleReport, ScanDoneEvent, ScanRoot,
-    ToolchainInfo,
+    CleanupSummary, DeleteMode, DiskUsageBreakdown, EditorEntry, Engine, Exclusion, Item,
+    ProjectFilter, ProjectRecord, ProjectSettings, RescueResult, RuleReport, ScanDoneEvent,
+    ScanRoot, ToolchainInfo,
 };
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -281,6 +281,130 @@ async fn set_project_settings(
     let engine = Arc::clone(&state.engine);
     tauri::async_runtime::spawn_blocking(move || {
         engine.set_project_settings(&settings).map_err(map_err)
+    })
+    .await
+    .map_err(map_err)?
+}
+
+#[tauri::command]
+async fn list_editors(state: State<'_, AppState>) -> Result<Vec<EditorEntry>, String> {
+    let engine = Arc::clone(&state.engine);
+    tauri::async_runtime::spawn_blocking(move || engine.list_editors().map_err(map_err))
+        .await
+        .map_err(map_err)?
+}
+
+#[tauri::command]
+async fn save_editors(
+    state: State<'_, AppState>,
+    editors: Vec<EditorEntry>,
+) -> Result<Vec<EditorEntry>, String> {
+    let engine = Arc::clone(&state.engine);
+    tauri::async_runtime::spawn_blocking(move || engine.save_editors(&editors).map_err(map_err))
+        .await
+        .map_err(map_err)?
+}
+
+#[tauri::command]
+async fn open_folder(path: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let target = ocm_core::safety::canonical_clean(&PathBuf::from(&path)).map_err(map_err)?;
+        if !target.is_dir() {
+            return Err("Folder does not exist.".into());
+        }
+        #[cfg(windows)]
+        {
+            std::process::Command::new("explorer.exe")
+                .arg(&target)
+                .spawn()
+                .map_err(map_err)?;
+        }
+        #[cfg(target_os = "macos")]
+        {
+            std::process::Command::new("open")
+                .arg(&target)
+                .spawn()
+                .map_err(map_err)?;
+        }
+        #[cfg(all(unix, not(target_os = "macos")))]
+        {
+            std::process::Command::new("xdg-open")
+                .arg(&target)
+                .spawn()
+                .map_err(map_err)?;
+        }
+        Ok(())
+    })
+    .await
+    .map_err(map_err)?
+}
+
+#[tauri::command]
+async fn open_in_terminal(path: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let target = ocm_core::safety::canonical_clean(&PathBuf::from(&path)).map_err(map_err)?;
+        if !target.is_dir() {
+            return Err("Folder does not exist.".into());
+        }
+        #[cfg(windows)]
+        {
+            if ocm_core::engine::command_exists("wt.exe") {
+                std::process::Command::new("wt.exe")
+                    .args(["-d"])
+                    .arg(&target)
+                    .spawn()
+                    .map_err(map_err)?;
+            } else {
+                std::process::Command::new("cmd.exe")
+                    .args(["/K"])
+                    .current_dir(&target)
+                    .spawn()
+                    .map_err(map_err)?;
+            }
+        }
+        #[cfg(target_os = "macos")]
+        {
+            std::process::Command::new("open")
+                .args(["-a", "Terminal"])
+                .arg(&target)
+                .spawn()
+                .map_err(map_err)?;
+        }
+        #[cfg(all(unix, not(target_os = "macos")))]
+        {
+            std::process::Command::new("x-terminal-emulator")
+                .current_dir(&target)
+                .spawn()
+                .map_err(map_err)?;
+        }
+        Ok(())
+    })
+    .await
+    .map_err(map_err)?
+}
+
+#[tauri::command]
+async fn open_in_editor(
+    state: State<'_, AppState>,
+    editor_id: String,
+    path: String,
+) -> Result<(), String> {
+    let engine = Arc::clone(&state.engine);
+    tauri::async_runtime::spawn_blocking(move || {
+        let target = ocm_core::safety::canonical_clean(&PathBuf::from(&path)).map_err(map_err)?;
+        if !target.is_dir() {
+            return Err("Folder does not exist.".into());
+        }
+        let editors = engine.list_editors().map_err(map_err)?;
+        let Some(ed) = editors.into_iter().find(|e| e.id == editor_id) else {
+            return Err("Selected editor is not configured.".into());
+        };
+        let mut cmd = std::process::Command::new(&ed.command);
+        for arg in &ed.args {
+            cmd.arg(arg);
+        }
+        cmd.arg(&target).spawn().map_err(map_err)?;
+        Ok(())
     })
     .await
     .map_err(map_err)?
@@ -698,6 +822,11 @@ pub fn run() {
             set_auto_clean_config,
             list_project_settings,
             set_project_settings,
+            list_editors,
+            save_editors,
+            open_folder,
+            open_in_terminal,
+            open_in_editor,
             refresh_project,
             evaluate_rules,
             run_auto_clean,

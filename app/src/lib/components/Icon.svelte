@@ -32,7 +32,9 @@
     | 'pin'
     | 'refreshAll'
     | 'eyeOff'
-    | 'ban';
+    | 'ban'
+    | 'terminal'
+    | 'code';
 
   let { name, size = 14 }: { name: IconName; size?: number } = $props();
 </script>
@@ -144,5 +146,9 @@
   {:else if name === 'ban'}
     <circle cx="8" cy="8" r="5.5" />
     <path d="M4.1 4.1l7.8 7.8" />
+  {:else if name === 'terminal'}
+    <path d="M3 4.5l3.5 3.5L3 11.5M8 11.5h5" />
+  {:else if name === 'code'}
+    <path d="M5.5 4.5L2 8l3.5 3.5M10.5 4.5L14 8l-3.5 3.5M9 3L7 13" />
   {/if}
 </svg>

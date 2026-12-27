@@ -11,6 +11,7 @@ import type {
   CleanupSummary,
   DeleteMode,
   DiskUsageBreakdown,
+  EditorEntry,
   Exclusion,
   Item,
   ProjectFilter,
@@ -38,6 +39,12 @@ export const api = {
   setProjectSettings: (settings: ProjectSettings) =>
     invoke<ProjectSettings>('set_project_settings', { settings }),
   refreshProject: (path: string) => invoke<ProjectRecord | null>('refresh_project', { path }),
+  listEditors: () => invoke<EditorEntry[]>('list_editors'),
+  saveEditors: (editors: EditorEntry[]) => invoke<EditorEntry[]>('save_editors', { editors }),
+  openFolder: (path: string) => invoke<void>('open_folder', { path }),
+  openInTerminal: (path: string) => invoke<void>('open_in_terminal', { path }),
+  openInEditor: (editorId: string, path: string) =>
+    invoke<void>('open_in_editor', { editorId, path }),
   evaluateRules: () => invoke<RuleReport>('evaluate_rules'),
   runAutoClean: (dryRun: boolean) => invoke<AutoCleanRunResult>('run_auto_clean', { dryRun }),
   quitApp: () => invoke<void>('quit_app'),

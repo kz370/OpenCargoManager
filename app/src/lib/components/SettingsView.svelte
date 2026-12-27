@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { AppSettings, DeleteMode, Exclusion, ScanRoot } from '../types';
+  import type { AppSettings, DeleteMode, EditorEntry, Exclusion, ScanRoot } from '../types';
   import { api } from '../api';
   import Icon from './Icon.svelte';
   import Toggle from './Toggle.svelte';
@@ -8,12 +8,15 @@
     settings,
     roots,
     exclusions,
+    editors = [],
     onAddRoot,
     onRemoveRoot,
     onToggleRoot,
     onScanRoot,
     onAddExclusion,
     onRemoveExclusion,
+    onSaveEditors,
+    onRedetectEditors,
     onChangeTheme,
     onChangeDeleteMode,
     onChangeCloseToTray,
@@ -24,12 +27,15 @@
     settings: AppSettings;
     roots: ScanRoot[];
     exclusions: Exclusion[];
+    editors?: EditorEntry[];
     onAddRoot: (path: string) => Promise<void>;
     onRemoveRoot: (id: number) => Promise<void>;
     onToggleRoot: (id: number, enabled: boolean) => Promise<void>;
     onScanRoot: (path: string) => Promise<void>;
     onAddExclusion: (pattern: string) => Promise<void>;
     onRemoveExclusion: (id: number) => Promise<void>;
+    onSaveEditors?: (next: EditorEntry[]) => Promise<void>;
+    onRedetectEditors?: () => Promise<void>;
     onChangeTheme: (theme: string) => Promise<void>;
     onChangeDeleteMode: (mode: DeleteMode) => Promise<void>;
     onChangeCloseToTray: (enabled: boolean) => Promise<void>;
@@ -40,7 +46,53 @@
 
   let newRoot = $state('');
   let newPattern = $state('');
+  let customEdName = $state('');
+  let customEdCmd = $state('');
+  let customEdArgs = $state('');
   let error = $state<string | null>(null);
+
+  async function toggleEditorHidden(id: string, show: boolean) {
+    if (!onSaveEditors) return;
+    const next = editors.map((e) => (e.id === id ? { ...e, hidden: !show } : e));
+    await onSaveEditors(next);
+  }
+
+  async function removeCustomEditor(id: string) {
+    if (!onSaveEditors) return;
+    const next = editors.filter((e) => e.id !== id);
+    await onSaveEditors(next);
+  }
+
+  async function addCustomEditor() {
+    if (!onSaveEditors || !customEdName.trim() || !customEdCmd.trim()) return;
+    error = null;
+    try {
+      const slug = customEdName
+        .trim()
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-');
+      const id = `custom-${slug}-${Date.now().toString(36)}`;
+      const args = customEdArgs
+        .trim()
+        .split(/\s+/)
+        .filter(Boolean);
+      const entry: EditorEntry = {
+        id,
+        name: customEdName.trim(),
+        command: customEdCmd.trim(),
+        args,
+        hidden: false,
+        isCustom: true,
+        available: true,
+      };
+      await onSaveEditors([...editors, entry]);
+      customEdName = '';
+      customEdCmd = '';
+      customEdArgs = '';
+    } catch (e) {
+      error = String(e);
+    }
+  }
 
   async function pickRoot() {
     error = null;
@@ -222,6 +274,84 @@
   <section class="card section">
     <div class="section-head">
       <div>
+        <h2>Editors (right-click menu)</h2>
+        <p class="muted">Auto-detected editors and custom executables shown under "Open with editor" on project rows. Toggle off to hide from the menu.</p>
+      </div>
+      {#if onRedetectEditors}
+        <button type="button" class="btn btn-sm" onclick={() => void onRedetectEditors()}>
+          <Icon name="scan" size={13} />
+          <span>Detect editors</span>
+        </button>
+      {/if}
+    </div>
+
+    {#if editors.length === 0}
+      <div class="muted empty-line">No editors detected yet. Add one below.</div>
+    {:else}
+      <div class="item-list">
+        {#each editors as ed (ed.id)}
+          <div class="item-row">
+            <div class="root-label">
+              <Toggle
+                checked={!ed.hidden}
+                ariaLabel="Show {ed.name} in right-click menu"
+                onchange={(show) => void toggleEditorHidden(ed.id, show)}
+              />
+              <div>
+                <div style="font-weight: 500;">
+                  {ed.name}
+                  {#if !ed.available}<span class="muted small"> (not found)</span>{/if}
+                  {#if ed.isCustom}<span class="muted small"> · custom</span>{/if}
+                </div>
+                <div class="mono muted" style="font-size: 11px;">{ed.command}</div>
+              </div>
+            </div>
+            {#if ed.isCustom}
+              <button type="button" class="btn btn-ghost btn-sm" onclick={() => void removeCustomEditor(ed.id)}>
+                <Icon name="trash" size={13} />
+                <span>Remove</span>
+              </button>
+            {/if}
+          </div>
+        {/each}
+      </div>
+    {/if}
+
+    <div class="editor-add-grid">
+      <input
+        type="text"
+        class="input"
+        placeholder="Name (e.g. Fleet)"
+        bind:value={customEdName}
+      />
+      <input
+        type="text"
+        class="input mono"
+        placeholder="Command or full path…"
+        bind:value={customEdCmd}
+      />
+      <input
+        type="text"
+        class="input mono"
+        placeholder="Args (optional)"
+        bind:value={customEdArgs}
+        onkeydown={(e) => e.key === 'Enter' && void addCustomEditor()}
+      />
+      <button
+        type="button"
+        class="btn"
+        disabled={!customEdName.trim() || !customEdCmd.trim()}
+        onclick={() => void addCustomEditor()}
+      >
+        <Icon name="plus" size={14} />
+        <span>Add</span>
+      </button>
+    </div>
+  </section>
+
+  <section class="card section">
+    <div class="section-head">
+      <div>
         <h2>Auto-watch folders</h2>
         <p class="muted">
           Watch enabled scan roots for new or cleaned projects and refresh only the changed project automatically — no full rescan needed.
@@ -348,6 +478,13 @@
     display: flex;
     align-items: center;
     gap: 8px;
+  }
+
+  .editor-add-grid {
+    display: grid;
+    grid-template-columns: 140px 1fr 140px auto;
+    gap: 8px;
+    align-items: center;
   }
 
   .add-row .input {

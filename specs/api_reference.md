@@ -33,6 +33,11 @@
 | `list_project_settings` | — | `ProjectSettings[]` | Keyed by normalized path |
 | `set_project_settings` | `{ settings: ProjectSettings }` | `ProjectSettings` | Persists `neverClean`, `hidden`, `excluded`, `sizeLimitEnabled`, `sizeLimitGb` across rescans |
 | `refresh_project` | `{ path: string }` | `ProjectRecord \| null` | Refreshes one project immediately from disk |
+| `list_editors` | — | `EditorEntry[]` | Auto-detected + custom editors with saved `hidden` flags |
+| `save_editors` | `{ editors: EditorEntry[] }` | `EditorEntry[]` | Persists editor visibility & custom entries in SQLite |
+| `open_folder` | `{ path: string }` | `void` | Opens project root in native file manager (direct spawn, no shell) |
+| `open_in_terminal` | `{ path: string }` | `void` | Opens native terminal at project root (`wt.exe` / `cmd.exe` / OS terminal) |
+| `open_in_editor` | `{ editorId: string, path: string }` | `void` | Launches registered editor by ID at project root (no arbitrary shell commands) |
 | `evaluate_rules` | — | `RuleReport` | Dry-run only; never touches disk |
 | `run_auto_clean` | `{ dryRun: boolean }` | `AutoCleanRunResult` | Routes through `build_plan` / `run_plan_with_source("automatic")` |
 

@@ -10,6 +10,7 @@
     CleanupSummary,
     DeleteMode,
     DiskUsageBreakdown,
+    EditorEntry,
     Exclusion,
     Item,
     NavTab,
@@ -65,6 +66,7 @@
   });
   let lastScanAt = $state<number | null>(null);
   let projectSettingsList = $state<ProjectSettings[]>([]);
+  let editors = $state<EditorEntry[]>([]);
   let roots = $state<ScanRoot[]>([]);
   let exclusions = $state<Exclusion[]>([]);
   let projects = $state<ProjectRecord[]>([]);
@@ -325,14 +327,16 @@
         }),
       ]);
 
-      const [s, r, ex] = await Promise.all([
+      const [s, r, ex, ed] = await Promise.all([
         api.getSettings(),
         api.listScanRoots(),
         api.listExclusions(),
+        api.listEditors(),
       ]);
       settings = s;
       roots = r;
       exclusions = ex;
+      editors = ed;
       applyTheme(s.theme);
       await refreshData();
       void loadToolchainsAsync();
@@ -494,6 +498,46 @@
         flushPendingScanItems();
         scheduleRefreshData(250);
       }
+    } catch (err) {
+      banner = { tone: 'error', text: String(err) };
+    }
+  }
+
+  async function saveEditorsList(next: EditorEntry[]) {
+    try {
+      editors = await api.saveEditors(next);
+    } catch (err) {
+      banner = { tone: 'error', text: String(err) };
+    }
+  }
+
+  async function redetectEditors() {
+    try {
+      editors = await api.listEditors();
+    } catch (err) {
+      banner = { tone: 'error', text: String(err) };
+    }
+  }
+
+  async function openFolderPath(path: string) {
+    try {
+      await api.openFolder(path);
+    } catch (err) {
+      banner = { tone: 'error', text: String(err) };
+    }
+  }
+
+  async function openTerminalPath(path: string) {
+    try {
+      await api.openInTerminal(path);
+    } catch (err) {
+      banner = { tone: 'error', text: String(err) };
+    }
+  }
+
+  async function openEditorPath(editorId: string, path: string) {
+    try {
+      await api.openInEditor(editorId, path);
     } catch (err) {
       banner = { tone: 'error', text: String(err) };
     }
@@ -678,6 +722,7 @@
             <ProjectsView
               {projects}
               {projectSettingsList}
+              {editors}
               {selectedItemIds}
               {activeProjectId}
               {scanning}
@@ -689,6 +734,12 @@
               onToggleProject={toggleProject}
               onSaveProjectSettings={saveProjectSettings}
               onRefreshProject={refreshSingleProject}
+              onOpenFolder={openFolderPath}
+              onOpenTerminal={openTerminalPath}
+              onOpenEditor={openEditorPath}
+              onQuickCleanIncremental={previewSpecificItems}
+              onRescue={(p) => (rescueProject = p)}
+              onManageEditors={() => (activeTab = 'settings')}
             />
             {#if (!compact && detailOpen) || (compact && detailOpen && activeProject)}
               <DetailPanel
@@ -725,12 +776,15 @@
             {settings}
             {roots}
             {exclusions}
+            {editors}
             onAddRoot={addRoot}
             onRemoveRoot={removeRoot}
             onToggleRoot={toggleRoot}
             onScanRoot={scanSingleRoot}
             onAddExclusion={addExclusion}
             onRemoveExclusion={removeExclusion}
+            onSaveEditors={saveEditorsList}
+            onRedetectEditors={redetectEditors}
             onChangeTheme={changeTheme}
             onChangeDeleteMode={changeDeleteMode}
             onChangeCloseToTray={changeCloseToTray}

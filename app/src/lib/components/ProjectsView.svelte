@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onDestroy, onMount } from 'svelte';
-  import type { Item, ProjectRecord, ProjectSettings, Safety } from '../types';
-  import { formatBytes, formatRelativeTime } from '../format';
+  import type { EditorEntry, Item, ProjectRecord, ProjectSettings, Safety } from '../types';
+  import { formatBytes, formatRelativeTime, projectOpenRoot } from '../format';
   import SafetyBadge from './SafetyBadge.svelte';
   import Toggle from './Toggle.svelte';
   import Icon from './Icon.svelte';
@@ -11,6 +11,7 @@
   let {
     projects,
     projectSettingsList = [],
+    editors = [],
     selectedItemIds,
     activeProjectId,
     scanning,
@@ -18,10 +19,17 @@
     onToggleProject,
     onSaveProjectSettings,
     onRefreshProject,
+    onOpenFolder,
+    onOpenTerminal,
+    onOpenEditor,
+    onQuickCleanIncremental,
+    onRescue,
+    onManageEditors,
     searchInputEl = $bindable(null),
   }: {
     projects: ProjectRecord[];
     projectSettingsList?: ProjectSettings[];
+    editors?: EditorEntry[];
     selectedItemIds: Set<number>;
     activeProjectId: number | null;
     scanning: boolean;
@@ -29,9 +37,17 @@
     onToggleProject: (project: ProjectRecord) => void;
     onSaveProjectSettings?: (next: ProjectSettings) => Promise<void>;
     onRefreshProject?: (path: string) => Promise<void>;
+    onOpenFolder?: (path: string) => Promise<void>;
+    onOpenTerminal?: (path: string) => Promise<void>;
+    onOpenEditor?: (editorId: string, path: string) => Promise<void>;
+    onQuickCleanIncremental?: (itemIds: number[]) => void;
+    onRescue?: (project: ProjectRecord) => void;
+    onManageEditors?: () => void;
     onToggleItem?: (item: Item) => void;
     searchInputEl?: HTMLInputElement | null;
   } = $props();
+
+  const visibleEditors = $derived(editors.filter((e) => !e.hidden && e.available));
 
   let activeTab = $state<ProjectTab>('all');
   let query = $state('');
@@ -185,11 +201,17 @@
     }
   }
 
+  function incrementalIdsFor(p: ProjectRecord): number[] {
+    return p.items
+      .filter((i) => i.kind === 'incremental' && i.safety !== 'keep' && !i.inUse)
+      .map((i) => i.id);
+  }
+
   function openContextMenu(e: MouseEvent, proj: ProjectRecord) {
     e.preventDefault();
     e.stopPropagation();
-    const menuW = 216;
-    const menuH = 264;
+    const menuW = 236;
+    const menuH = 440;
     const x = Math.min(e.clientX, Math.max(8, window.innerWidth - menuW - 8));
     const y = Math.min(e.clientY, Math.max(8, window.innerHeight - menuH - 8));
     ctxMenu = { proj, x, y };
@@ -407,6 +429,67 @@
       <Icon name="eye" size={14} />
       <span>Open details</span>
     </button>
+    {#if !ctxMenu.proj.isOrphan && onOpenFolder}
+      <button
+        type="button"
+        class="ctx-item"
+        role="menuitem"
+        onclick={() => {
+          void onOpenFolder(projectOpenRoot(ctxMenu!.proj.rootPath, ctxMenu!.proj.isTauri));
+          closeMenu();
+        }}
+      >
+        <Icon name="folder" size={14} />
+        <span>Open project folder</span>
+      </button>
+    {/if}
+    {#if !ctxMenu.proj.isOrphan && onOpenTerminal}
+      <button
+        type="button"
+        class="ctx-item"
+        role="menuitem"
+        onclick={() => {
+          void onOpenTerminal(projectOpenRoot(ctxMenu!.proj.rootPath, ctxMenu!.proj.isTauri));
+          closeMenu();
+        }}
+      >
+        <Icon name="terminal" size={14} />
+        <span>Open in terminal</span>
+      </button>
+    {/if}
+    {#if !ctxMenu.proj.isOrphan && onOpenEditor && visibleEditors.length > 0}
+      <div class="ctx-sep"></div>
+      <div class="ctx-label">Open with editor</div>
+      {#each visibleEditors as ed (ed.id)}
+        <button
+          type="button"
+          class="ctx-item"
+          role="menuitem"
+          onclick={() => {
+            void onOpenEditor(ed.id, projectOpenRoot(ctxMenu!.proj.rootPath, ctxMenu!.proj.isTauri));
+            closeMenu();
+          }}
+        >
+          <Icon name="code" size={14} />
+          <span>{ed.name}</span>
+        </button>
+      {/each}
+    {/if}
+    <div class="ctx-sep"></div>
+    {#if onQuickCleanIncremental && incrementalIdsFor(ctxMenu.proj).length > 0}
+      <button
+        type="button"
+        class="ctx-item ctx-accent"
+        role="menuitem"
+        onclick={() => {
+          onQuickCleanIncremental(incrementalIdsFor(ctxMenu!.proj));
+          closeMenu();
+        }}
+      >
+        <Icon name="sparkle" size={14} />
+        <span>Quick clean incremental</span>
+      </button>
+    {/if}
     <button
       type="button"
       class="ctx-item"
@@ -420,6 +503,20 @@
       <Icon name="check" size={14} />
       <span>{isProjectChecked(ctxMenu.proj) ? 'Deselect project' : 'Select for cleanup'}</span>
     </button>
+    {#if onRescue && ctxMenu.proj.artifacts.length > 0}
+      <button
+        type="button"
+        class="ctx-item"
+        role="menuitem"
+        onclick={() => {
+          onRescue(ctxMenu!.proj);
+          closeMenu();
+        }}
+      >
+        <Icon name="archive" size={14} />
+        <span>Rescue {ctxMenu.proj.artifacts.length} artifact(s)</span>
+      </button>
+    {/if}
     <div class="ctx-sep"></div>
     <button
       type="button"
@@ -474,6 +571,17 @@
         <span>Refresh project</span>
       </button>
     {/if}
+    {#if !ctxMenu.proj.isOrphan}
+      <button
+        type="button"
+        class="ctx-item"
+        role="menuitem"
+        onclick={() => void copyPath(projectOpenRoot(ctxMenu!.proj.rootPath, ctxMenu!.proj.isTauri))}
+      >
+        <Icon name="copy" size={14} />
+        <span>Copy project path</span>
+      </button>
+    {/if}
     <button
       type="button"
       class="ctx-item"
@@ -483,6 +591,21 @@
       <Icon name="copy" size={14} />
       <span>Copy target path</span>
     </button>
+    {#if onManageEditors}
+      <div class="ctx-sep"></div>
+      <button
+        type="button"
+        class="ctx-item"
+        role="menuitem"
+        onclick={() => {
+          onManageEditors();
+          closeMenu();
+        }}
+      >
+        <Icon name="settings" size={14} />
+        <span>Customize editors…</span>
+      </button>
+    {/if}
   </div>
 {/if}
 
@@ -752,5 +875,18 @@
     height: 1px;
     margin: 4px 6px;
     background: var(--line-subtle);
+  }
+
+  .ctx-label {
+    padding: 3px 10px 2px;
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--muted);
+  }
+
+  .ctx-accent {
+    color: var(--accent);
   }
 </style>
