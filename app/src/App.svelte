@@ -226,6 +226,11 @@
   }
 
   function applyTheme(theme: string) {
+    try {
+      localStorage.setItem('ocm-theme', theme);
+    } catch {
+      // Ignore storage errors
+    }
     let resolved = theme;
     if (theme === 'system') {
       resolved = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
@@ -307,6 +312,14 @@
   }
 
   onMount(async () => {
+    try {
+      const cachedTheme = localStorage.getItem('ocm-theme');
+      if (cachedTheme === 'light' || cachedTheme === 'dark' || cachedTheme === 'system') {
+        applyTheme(cachedTheme);
+      }
+    } catch {
+      // Ignore storage errors
+    }
     window.addEventListener('resize', handleResize);
     window.addEventListener('keydown', handleKeydown);
     window.addEventListener('contextmenu', handleContextMenu);

@@ -210,6 +210,47 @@
   <section class="card section">
     <div class="section-head">
       <div>
+        <h2>Appearance</h2>
+        <p class="muted">Choose Light, Dark, or follow your System theme automatically.</p>
+      </div>
+      <div class="theme-seg" role="radiogroup" aria-label="Color theme">
+        <button
+          type="button"
+          role="radio"
+          aria-checked={settings.theme === 'light'}
+          class={['theme-opt', settings.theme === 'light' && 'active']}
+          onclick={() => void onChangeTheme('light')}
+        >
+          <Icon name="sun" size={14} />
+          <span>Light</span>
+        </button>
+        <button
+          type="button"
+          role="radio"
+          aria-checked={settings.theme === 'dark'}
+          class={['theme-opt', settings.theme === 'dark' && 'active']}
+          onclick={() => void onChangeTheme('dark')}
+        >
+          <Icon name="moon" size={14} />
+          <span>Dark</span>
+        </button>
+        <button
+          type="button"
+          role="radio"
+          aria-checked={settings.theme === 'system'}
+          class={['theme-opt', settings.theme === 'system' && 'active']}
+          onclick={() => void onChangeTheme('system')}
+        >
+          <Icon name="monitor" size={14} />
+          <span>System</span>
+        </button>
+      </div>
+    </div>
+  </section>
+
+  <section class="card section">
+    <div class="section-head">
+      <div>
         <h2>Scan roots</h2>
         <p class="muted">Folders scanned for Cargo projects and orphaned target directories.</p>
       </div>
@@ -305,24 +346,6 @@
         {/each}
       </div>
     {/if}
-  </section>
-
-  <section class="card section">
-    <div class="section-head">
-      <div>
-        <h2>Appearance</h2>
-        <p class="muted">Match system theme or force light/dark.</p>
-      </div>
-      <select
-        class="select"
-        value={settings.theme}
-        onchange={(e) => onChangeTheme((e.currentTarget as HTMLSelectElement).value)}
-      >
-        <option value="system">System</option>
-        <option value="light">Light</option>
-        <option value="dark">Dark</option>
-      </select>
-    </div>
   </section>
 
   <section class="card section">
@@ -742,5 +765,47 @@
     border: 1px solid color-mix(in srgb, var(--warn) 28%, transparent);
     padding: var(--space-2) var(--space-3);
     border-radius: var(--radius-sm);
+  }
+
+  .theme-seg {
+    display: inline-flex;
+    align-items: center;
+    padding: 3px;
+    gap: 2px;
+    border-radius: var(--radius-sm);
+    background: var(--surface-alt);
+    border: 1px solid var(--line);
+    flex-shrink: 0;
+  }
+
+  .theme-opt {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: calc(var(--control-h) - 6px);
+    padding: 0 12px;
+    border: 0;
+    border-radius: var(--radius-xs);
+    background: transparent;
+    color: var(--muted);
+    font-size: var(--text-sm);
+    font-weight: 500;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+
+  .theme-opt:hover {
+    color: var(--text);
+  }
+
+  .theme-opt.active {
+    background: var(--surface-solid);
+    color: var(--accent);
+    font-weight: 600;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+  }
+
+  :global([data-theme='dark']) .theme-opt.active {
+    background: var(--accent-soft);
   }
 </style>

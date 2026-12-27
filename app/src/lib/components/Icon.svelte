@@ -34,7 +34,10 @@
     | 'eyeOff'
     | 'ban'
     | 'terminal'
-    | 'code';
+    | 'code'
+    | 'sun'
+    | 'moon'
+    | 'monitor';
 
   let { name, size = 14 }: { name: IconName; size?: number } = $props();
 </script>
@@ -150,5 +153,13 @@
     <path d="M3 4.5l3.5 3.5L3 11.5M8 11.5h5" />
   {:else if name === 'code'}
     <path d="M5.5 4.5L2 8l3.5 3.5M10.5 4.5L14 8l-3.5 3.5M9 3L7 13" />
+  {:else if name === 'sun'}
+    <circle cx="8" cy="8" r="2.8" />
+    <path d="M8 1.5v1.5M8 13v1.5M1.5 8H3M13 8h1.5M3.4 3.4l1.1 1.1M11.5 11.5l1.1 1.1M12.6 3.4l-1.1 1.1M4.5 11.5l-1.1 1.1" />
+  {:else if name === 'moon'}
+    <path d="M13.2 9.8A5.5 5.5 0 016.2 2.8a5.5 5.5 0 107 7z" />
+  {:else if name === 'monitor'}
+    <rect x="2" y="2.8" width="12" height="8.2" rx="1.2" />
+    <path d="M5.5 13.2h5M8 11v2.2" />
   {/if}
 </svg>
