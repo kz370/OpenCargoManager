@@ -84,3 +84,83 @@ export function basename(path: string): string {
   const parts = path.split(/[\\/]/).filter(Boolean);
   return parts[parts.length - 1] ?? path;
 }
+
+/**
+ * Returns the true project root folder to open in Explorer, terminal, or editors.
+ * For Tauri projects where Cargo.toml lives in `src-tauri/`, returns the parent app folder.
+ */
+export function projectOpenRoot(rootPath: string, isTauri: boolean): string {
+  if (!isTauri) return rootPath;
+  const trimmed = rootPath.replace(/[\\/]+$/, '');
+  const match = trimmed.match(/^(.*)[\\/]src-tauri$/i);
+  return match && match[1] ? match[1] : rootPath;
+}
+
+/**
+ * Translates raw scanner phase identifiers into plain user-facing text.
+ */
+export function formatScanPhase(phase: string): string {
+  const key = phase.trim().toLowerCase();
+  switch (key) {
+    case 'discover':
+    case 'discovering':
+      return 'Looking for Rust projects';
+    case 'refreshing':
+    case 'incremental':
+      return 'Checking for changed folders';
+    case 'full rescan':
+    case 'full':
+      return 'Re-measuring every project';
+    case 'adding':
+      return 'Scanning new folder';
+    case 'measure':
+    case 'measuring':
+      return 'Measuring build output sizes';
+    case 'cache':
+    case 'cargo_cache':
+      return 'Inspecting Cargo cache';
+    case 'saving':
+    case 'persist':
+      return 'Saving results';
+    case 'idle':
+      return 'Finishing up';
+    default:
+      return phase ? `Scanning ${phase.replace(/[_-]+/g, ' ')}` : 'Scanning folders';
+  }
+}
+
+/**
+ * Keeps the drive/prefix and final folder name visible when truncating a long path.
+ */
+export function truncatePathMiddle(path: string, maxLen = 44): string {
+  if (!path || path.length <= maxLen) return path;
+  const sep = path.includes('\\') ? '\\' : '/';
+  const parts = path.split(/[\\/]+/).filter(Boolean);
+  if (parts.length <= 2) {
+    return `${path.slice(0, Math.max(8, maxLen - 18))}…${path.slice(-16)}`;
+  }
+  const tail = parts.slice(-2).join(sep);
+  if (tail.length + 6 >= maxLen) {
+    return `…${sep}${parts[parts.length - 1]}`;
+  }
+  const headBudget = Math.max(3, maxLen - tail.length - 3);
+  return `${path.slice(0, headBudget)}…${sep}${tail}`;
+}
+
+/**
+ * Expresses `fullPath` relative to `baseDir` (case-insensitive on Windows paths).
+ */
+export function relativePath(fullPath: string, baseDir: string | null | undefined): string {
+  if (!baseDir) return fullPath;
+  const normFull = fullPath.replace(/\\/g, '/').replace(/\/+$/, '');
+  const normBase = baseDir.replace(/\\/g, '/').replace(/\/+$/, '');
+  if (normFull.toLowerCase() === normBase.toLowerCase()) {
+    return basename(fullPath);
+  }
+  const prefix = `${normBase}/`;
+  if (normFull.toLowerCase().startsWith(prefix.toLowerCase())) {
+    const sep = fullPath.includes('\\') ? '\\' : '/';
+    return normFull.slice(prefix.length).replace(/\//g, sep);
+  }
+  return fullPath;
+}

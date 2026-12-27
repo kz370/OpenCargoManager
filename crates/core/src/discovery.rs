@@ -97,6 +97,33 @@ pub fn discover_targets<F>(
     roots: &[PathBuf],
     exclusion_patterns: &[String],
     cancel: &AtomicBool,
+    on_progress: F,
+) -> Result<(Vec<DiscoveredTarget>, Vec<String>)>
+where
+    F: FnMut(ScanProgressEvent),
+{
+    let cargo_home = crate::cache::resolve_cargo_home();
+    let env_target = std::env::var_os("CARGO_TARGET_DIR")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from);
+    discover_targets_with_config(
+        roots,
+        exclusion_patterns,
+        Some(&cargo_home),
+        env_target.as_deref(),
+        cancel,
+        on_progress,
+    )
+}
+
+/// Variant of `discover_targets` accepting explicit `cargo_home` and `CARGO_TARGET_DIR`
+/// override so global config resolution works cleanly and is deterministically testable.
+pub fn discover_targets_with_config<F>(
+    roots: &[PathBuf],
+    exclusion_patterns: &[String],
+    cargo_home: Option<&Path>,
+    env_target_dir: Option<&Path>,
+    cancel: &AtomicBool,
     mut on_progress: F,
 ) -> Result<(Vec<DiscoveredTarget>, Vec<String>)>
 where
@@ -117,11 +144,17 @@ where
             return Err(CoreError::Cancelled);
         }
         if !root.is_dir() {
-            warnings.push(format!("Scan root does not exist or is not a folder: {}", root.display()));
+            warnings.push(format!(
+                "Scan root does not exist or is not a folder: {}",
+                root.display()
+            ));
             continue;
         }
         if is_reparse_or_symlink(root) {
-            warnings.push(format!("Skipped symlink/junction scan root: {}", root.display()));
+            warnings.push(format!(
+                "Skipped symlink/junction scan root: {}",
+                root.display()
+            ));
             continue;
         }
 
@@ -145,7 +178,7 @@ where
             }
 
             scanned_dirs += 1;
-            if scanned_dirs % 25 == 1 {
+            if scanned_dirs % 100 == 1 {
                 on_progress(ScanProgressEvent {
                     phase: "discovering".into(),
                     scanned_dirs,
@@ -169,13 +202,18 @@ where
                     for mem in &info.workspace_members {
                         let resolved = resolve_workspace_members(&dir, mem);
                         for mdir in resolved {
+                            if mdir.join("tauri.conf.json").is_file()
+                                || mdir.join("src-tauri").join("tauri.conf.json").is_file()
+                            {
+                                tauri_parent_roots.insert(pkey.clone());
+                            }
                             let m_clean = canonical_clean(&mdir).unwrap_or(mdir);
                             workspace_member_roots.insert(norm_key(&m_clean));
                         }
                     }
                 }
 
-                // If this is `src-tauri/`, remember its parent as a Tauri app root (for workspace Tauri repos).
+                // If this is `src-tauri/`, remember its parent (and workspace grandparent) as Tauri app roots.
                 if is_tauri
                     && dir
                         .file_name()
@@ -185,11 +223,18 @@ where
                 {
                     if let Some(parent) = project_clean.parent() {
                         tauri_parent_roots.insert(norm_key(parent));
+                        if let Some(grandparent) = parent.parent() {
+                            let gp_key = norm_key(grandparent);
+                            if workspace_roots.contains(&gp_key) {
+                                tauri_parent_roots.insert(gp_key);
+                            }
+                        }
                     }
                 }
 
-                // Determine target dir: check .cargo/config(.toml) then default `<dir>/target`
-                let custom_target = find_custom_target_dir(&dir);
+                // Determine target dir: CARGO_TARGET_DIR -> upward .cargo/config(.toml) ->
+                // global CARGO_HOME/config(.toml) -> default `<dir>/target`.
+                let custom_target = find_custom_target_dir(&dir, cargo_home, env_target_dir);
                 let target_candidate = custom_target.unwrap_or_else(|| dir.join("target"));
 
                 // Never follow or record a symlinked/junctioned target directory (Rule 2).
@@ -220,7 +265,11 @@ where
                                     existing.is_orphan = false;
                                     existing.has_target = true;
                                 }
-                                if !existing.shared_projects.iter().any(|p| paths_equal(p, &project_clean)) {
+                                if !existing
+                                    .shared_projects
+                                    .iter()
+                                    .any(|p| paths_equal(p, &project_clean))
+                                {
                                     existing.shared_projects.push(project_clean.clone());
                                 }
                                 existing.is_tauri |= is_tauri;
@@ -253,18 +302,16 @@ where
                             .unwrap_or(false);
 
                     if !is_src_tauri_of_workspace {
-                        by_target
-                            .entry(tkey)
-                            .or_insert_with(|| DiscoveredTarget {
-                                primary_root: project_clean.clone(),
-                                name: info.name.clone(),
-                                target_path: real_target,
-                                shared_projects: vec![project_clean],
-                                is_tauri,
-                                is_workspace: info.is_workspace,
-                                is_orphan: false,
-                                has_target: false,
-                            });
+                        by_target.entry(tkey).or_insert_with(|| DiscoveredTarget {
+                            primary_root: project_clean.clone(),
+                            name: info.name.clone(),
+                            target_path: real_target,
+                            shared_projects: vec![project_clean],
+                            is_tauri,
+                            is_workspace: info.is_workspace,
+                            is_orphan: false,
+                            has_target: false,
+                        });
                     }
                 }
             } else if has_cargo_target_evidence(&dir) {
@@ -331,7 +378,10 @@ where
                 }
                 // Also skip descending into a directory that itself is a confirmed Cargo target
                 // (we still push orphan candidates without sibling Cargo.toml so they get detected above).
-                if dname.eq_ignore_ascii_case("target") && dir.join("pom.xml").is_file() && !has_cargo_target_evidence(&p) {
+                if dname.eq_ignore_ascii_case("target")
+                    && dir.join("pom.xml").is_file()
+                    && !has_cargo_target_evidence(&p)
+                {
                     continue;
                 }
                 stack.push(p);
@@ -392,7 +442,11 @@ where
                     Safety::Keep
                 } else if analysis.items.iter().all(|i| i.safety == Safety::Safe) {
                     Safety::Safe
-                } else if analysis.items.iter().any(|i| i.safety == Safety::NeedsInternet) {
+                } else if analysis
+                    .items
+                    .iter()
+                    .any(|i| i.safety == Safety::NeedsInternet)
+                {
                     Safety::NeedsInternet
                 } else {
                     Safety::SlowRebuild
@@ -517,33 +571,84 @@ fn is_tauri_project(dir: &Path, info: &ManifestInfo) -> bool {
     false
 }
 
-/// Walks upward from `project_dir` checking `.cargo/config.toml` and `.cargo/config`
-/// for `[build] target-dir = "..."` (relative to the config's parent directory).
-fn find_custom_target_dir(project_dir: &Path) -> Option<PathBuf> {
+/// Resolves a project's effective target directory using Cargo's precedence:
+/// 1. `CARGO_TARGET_DIR` environment variable (relative to `project_dir`)
+/// 2. Nearest `.cargo/config.toml` or `.cargo/config` walking upward to filesystem root
+/// 3. Global `$CARGO_HOME/config.toml` or `$CARGO_HOME/config` (even for projects outside home)
+pub fn find_custom_target_dir(
+    project_dir: &Path,
+    cargo_home: Option<&Path>,
+    env_target_dir: Option<&Path>,
+) -> Option<PathBuf> {
+    if let Some(env_td) = env_target_dir {
+        if !env_td.as_os_str().is_empty() {
+            return Some(if env_td.is_absolute() {
+                env_td.to_path_buf()
+            } else {
+                project_dir.join(env_td)
+            });
+        }
+    }
+
     let mut cur = Some(project_dir);
-    for _ in 0..8 {
-        let dir = cur?;
-        for rel in [".cargo/config.toml", ".cargo/config"] {
-            let cfg = dir.join(rel);
-            if !cfg.is_file() || is_reparse_or_symlink(&cfg) {
-                continue;
-            }
-            if let Ok(content) = fs::read_to_string(&cfg) {
-                if let Ok(val) = toml::from_str::<toml::Value>(&content) {
-                    if let Some(td) = val
-                        .get("build")
-                        .and_then(|b| b.get("target-dir"))
-                        .and_then(|v| v.as_str())
-                    {
-                        let p = PathBuf::from(td);
-                        return Some(if p.is_absolute() { p } else { dir.join(p) });
-                    }
-                }
-            }
+    while let Some(dir) = cur {
+        if let Some(td) = read_target_dir_from_cargo_dir(dir) {
+            return Some(td);
         }
         cur = dir.parent();
     }
+
+    if let Some(ch) = cargo_home {
+        if let Some(td) = read_target_dir_from_config_parent(ch, project_dir) {
+            return Some(td);
+        }
+    }
+
     None
+}
+
+fn read_target_dir_from_cargo_dir(parent_dir: &Path) -> Option<PathBuf> {
+    for rel in [".cargo/config.toml", ".cargo/config"] {
+        let cfg = parent_dir.join(rel);
+        if let Some(td) = read_target_dir_from_file(&cfg, parent_dir) {
+            return Some(td);
+        }
+    }
+    None
+}
+
+fn read_target_dir_from_config_parent(cargo_home: &Path, fallback_base: &Path) -> Option<PathBuf> {
+    // In `$CARGO_HOME`, config files sit directly in `cargo_home` (`config.toml` / `config`).
+    // Relative `build.target-dir` values resolve against the project's base directory when
+    // configured globally outside the project tree (matching `cargo build` when run inside a project).
+    for name in ["config.toml", "config"] {
+        let cfg = cargo_home.join(name);
+        if let Some(td) = read_target_dir_from_file(&cfg, fallback_base) {
+            return Some(td);
+        }
+    }
+    None
+}
+
+fn read_target_dir_from_file(cfg: &Path, relative_base: &Path) -> Option<PathBuf> {
+    if !cfg.is_file() || is_reparse_or_symlink(cfg) {
+        return None;
+    }
+    let content = fs::read_to_string(cfg).ok()?;
+    let val = toml::from_str::<toml::Value>(&content).ok()?;
+    let td = val
+        .get("build")
+        .and_then(|b| b.get("target-dir"))
+        .and_then(|v| v.as_str())?;
+    if td.is_empty() {
+        return None;
+    }
+    let p = PathBuf::from(td);
+    Some(if p.is_absolute() {
+        p
+    } else {
+        relative_base.join(p)
+    })
 }
 
 fn resolve_workspace_members(workspace_root: &Path, member_pattern: &str) -> Vec<PathBuf> {

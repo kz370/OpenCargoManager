@@ -34,6 +34,7 @@
           <ul class="nav-links" id="nav-links">
             <li><a href="#features">Features</a></li>
             <li><a href="#ratings">Safety ratings</a></li>
+            <li><a href="#screenshots">Screenshots</a></li>
             <li><a href="#rules">Rules</a></li>
             <li><a href="#cli">CLI</a></li>
             <li class="nav__dropdown" id="nav-projects">
@@ -49,20 +50,7 @@
                   <path d="m6 9 6 6 6-6" />
                 </svg>
               </button>
-              <div class="nav__menu" id="projects-menu" hidden>
-                <a href="https://kz370.github.io/OpenLocalServer/" target="_blank" rel="noopener noreferrer">
-                  <img src="website/assets/more-projects/open-local-server.webp" alt="" width="24" height="24" />
-                  <span>Open Local Server</span>
-                </a>
-                <a href="https://kz370.github.io/OpenLocalAssistant/" target="_blank" rel="noopener noreferrer">
-                  <img src="website/assets/more-projects/open-local-assistant.webp" alt="" width="24" height="24" />
-                  <span>Open Local Assistant</span>
-                </a>
-                <a href="https://kz370.github.io/OpenLocalDictation/" target="_blank" rel="noopener noreferrer">
-                  <img src="website/assets/more-projects/open-local-dictation.webp" alt="" width="24" height="24" />
-                  <span>Open Local Dictation</span>
-                </a>
-              </div>
+              <div class="nav__menu" id="projects-menu" data-more-projects-menu data-current="OpenCargoManager" hidden></div>
             </li>
           </ul>
         </nav>
@@ -357,6 +345,64 @@
         </div>
       </section>
 
+      <section id="screenshots" class="section container">
+        <div class="section-head">
+          <h2>Inside OpenCargoManager</h2>
+          <p class="muted">Real screenshots from the desktop app — click or use arrow keys to explore.</p>
+        </div>
+
+        <div class="showcase">
+          <div class="tour-tabs" role="tablist" aria-label="App screens">
+            <button type="button" class="tour-tab" role="tab" aria-selected="true" data-shot="overview">
+              <span class="tour-dot" aria-hidden="true"></span>
+              <span>Overview</span>
+            </button>
+            <button type="button" class="tour-tab" role="tab" aria-selected="false" data-shot="projects">
+              <span class="tour-dot" aria-hidden="true"></span>
+              <span>Projects</span>
+            </button>
+            <button type="button" class="tour-tab" role="tab" aria-selected="false" data-shot="contextmenu">
+              <span class="tour-dot" aria-hidden="true"></span>
+              <span>Right-click menu</span>
+            </button>
+            <button type="button" class="tour-tab" role="tab" aria-selected="false" data-shot="detail">
+              <span class="tour-dot" aria-hidden="true"></span>
+              <span>Detail panel</span>
+            </button>
+            <button type="button" class="tour-tab" role="tab" aria-selected="false" data-shot="preview">
+              <span class="tour-dot" aria-hidden="true"></span>
+              <span>Preview removal</span>
+            </button>
+            <button type="button" class="tour-tab" role="tab" aria-selected="false" data-shot="rules">
+              <span class="tour-dot" aria-hidden="true"></span>
+              <span>Auto-clean rules</span>
+            </button>
+          </div>
+
+          <figure class="card shot-panel">
+            <div class="shot-bar" aria-hidden="true">
+              <span class="shot-win-dot"></span>
+              <span class="shot-win-dot"></span>
+              <span class="shot-win-dot"></span>
+              <span class="shot-title" id="shot-title">OpenCargoManager — Overview</span>
+            </div>
+            <img
+              id="shot-img"
+              src="website/assets/img/shot-overview-dark.webp"
+              alt="OpenCargoManager Overview screen showing total Rust disk usage, breakdown strip, and biggest/stalest projects"
+              width="1160"
+              height="760"
+            />
+            <figcaption class="shot-caption">
+              <strong id="shot-name">Overview</strong>
+              <span id="shot-caption" class="muted">
+                Disk breakdown across build outputs, registry cache, git cache, and toolchains — with one-click safe cleanup.
+              </span>
+            </figcaption>
+          </figure>
+        </div>
+      </section>
+
       <section id="rules" class="section container">
         <div class="section-head">
           <h2>Seven safety rules enforced in core</h2>
@@ -398,10 +444,17 @@
       <section id="cli" class="section container">
         <div class="card cli-card">
           <div class="cli-copy">
-            <h2>Same core, thin CLI</h2>
+            <h2>Same core, separate CLI</h2>
             <p class="muted">
-              Script scans, export JSON, inspect caches, or run dry-run previews directly from your
-              terminal with <code>ocm</code>.
+              The desktop app ships as <code>ocm.exe</code> and the CLI ships as <code>ocmc.exe</code>,
+              so you can launch the GUI and run terminal scripts without conflicts.
+            </p>
+            <div class="cli-bins">
+              <span class="cli-bin-pill"><code>ocm.exe</code> Desktop app</span>
+              <span class="cli-bin-pill"><code>ocmc.exe</code> CLI tool</span>
+            </div>
+            <p class="muted cli-note">
+              Supports <code>--json</code> for scripting and <code>--db &lt;path&gt;</code> for custom databases.
             </p>
             <button type="button" class="btn btn-sm" id="copy-cli">
               <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -412,16 +465,24 @@
             </button>
           </div>
 
-          <pre class="cli-code mono" id="cli-commands"><code><span class="c"># Scan your projects folder</span>
-cargo run -p ocm-cli -- scan ~/dev
+          <pre class="cli-code mono" id="cli-commands"><code><span class="c"># Scan projects (add --full to re-measure everything)</span>
+ocmc scan D:\Development
+ocmc scan --full
 
-<span class="c"># List projects and global cache</span>
-cargo run -p ocm-cli -- list
-cargo run -p ocm-cli -- cache
+<span class="c"># Inspect projects, global cache, toolchains, and history</span>
+ocmc list
+ocmc cache
+ocmc toolchains
+ocmc history
 
-<span class="c"># Dry-run preview, then delete</span>
-cargo run -p ocm-cli -- clean 12
-cargo run -p ocm-cli -- clean 12 --yes</code></pre>
+<span class="c"># Rescue installers or preview &amp; delete by ID</span>
+ocmc rescue 1 D:\Releases
+ocmc clean 101 102
+ocmc clean 101 102 --yes
+
+<span class="c"># Run auto-clean rules (for Task Scheduler or cron)</span>
+ocmc auto --dry-run
+ocmc auto</code></pre>
         </div>
       </section>
 

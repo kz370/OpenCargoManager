@@ -2434,6 +2434,7 @@ dependencies = [
  "clap",
  "ocm-core",
  "serde_json",
+ "tauri-winres",
  "tracing",
  "tracing-subscriber",
 ]
@@ -2445,6 +2446,7 @@ dependencies = [
  "cargo_metadata 0.19.2",
  "dirs 5.0.1",
  "fs4",
+ "getrandom 0.2.17",
  "globset",
  "jwalk",
  "rayon",
@@ -2455,6 +2457,7 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.24",
  "toml 0.8.23",
+ "toml_edit 0.22.27",
  "tracing",
  "trash",
 ]

@@ -46,3 +46,105 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm check
       - run: pnpm build
+
+  windows-installer:
+    name: Windows installer (admin, distinct icons)
+    needs: [rust, frontend]
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: app/pnpm-lock.yaml
+      - name: Build frontend
+        working-directory: app
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm build
+      - name: Build release executables (ocm.exe & ocmc.exe)
+        run: cargo build -p open-cargo-manager -p ocm-cli --release
+      - name: Stage binaries
+        shell: pwsh
+        run: |
+          $tag = "${{ github.ref_name }}"
+          $ver = $tag.TrimStart('v')
+          if (-not $ver) { $ver = "0.1.0" }
+          $dist = Join-Path $PWD "release\$ver"
+          New-Item -ItemType Directory -Force -Path $dist | Out-Null
+          Copy-Item "target\release\ocm.exe" "$dist\ocm.exe" -Force
+          Copy-Item "target\release\ocmc.exe" "$dist\ocmc.exe" -Force
+          Get-ChildItem "target\release\*.dll" -ErrorAction SilentlyContinue | Copy-Item -Destination $dist -Force
+          "VERSION=$ver" >> $env:GITHUB_ENV
+          "DIST=$dist" >> $env:GITHUB_ENV
+      - name: Ensure Inno Setup is installed
+        shell: pwsh
+        run: |
+          $iscc = Get-Command iscc -ErrorAction SilentlyContinue
+          if (-not $iscc) {
+            choco install innosetup --no-progress -y
+          }
+          $paths = @(
+            "$env:ProgramFiles\Inno Setup 7\ISCC.exe",
+            "${env:ProgramFiles(x86)}\Inno Setup 7\ISCC.exe",
+            "$env:ProgramFiles\Inno Setup 6\ISCC.exe",
+            "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          )
+          $found = if ($iscc) { $iscc.Source } else { $paths | Where-Object { Test-Path $_ } | Select-Object -First 1 }
+          if (-not $found) { throw "ISCC.exe not found after install." }
+          "ISCC=$found" >> $env:GITHUB_ENV
+      - name: Verify admin privileges and distinct installer icon
+        shell: pwsh
+        run: |
+          $iss = Get-Content "installer\open-cargo-manager.iss" -Raw
+          if ($iss -notmatch '(?m)^PrivilegesRequired=admin\s*$') {
+            throw "installer/open-cargo-manager.iss must set PrivilegesRequired=admin."
+          }
+          if ($iss -notmatch '(?m)^SetupIconFile=setup\.ico\s*$') {
+            throw "installer/open-cargo-manager.iss must use distinct SetupIconFile=setup.ico."
+          }
+          if (-not (Test-Path "installer\setup.ico")) { throw "installer/setup.ico missing." }
+          if (-not (Test-Path "crates\cli\icons\ocmc.ico")) { throw "crates/cli/icons/ocmc.ico missing." }
+      - name: Build Inno Setup installer
+        shell: pwsh
+        run: |
+          & "$env:ISCC" /Q "/DAppVersion=$env:VERSION" "/DSourceExe=$env:DIST\ocm.exe" "/DLibDir=$env:DIST" "/DOutputDir=$env:DIST" "installer\open-cargo-manager.iss"
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed with exit code $LASTEXITCODE" }
+      - name: Generate SHA256SUMS.txt
+        shell: pwsh
+        run: |
+          $files = Get-ChildItem "$env:DIST\*.exe" | Sort-Object Name
+          $lines = foreach ($f in $files) {
+            $h = (Get-FileHash -Algorithm SHA256 $f.FullName).Hash.ToLower()
+            "$h  $($f.Name)"
+          }
+          Set-Content -Path "$env:DIST\SHA256SUMS.txt" -Value $lines -Encoding ascii
+      - name: Upload Windows artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-release-${{ env.VERSION }}
+          path: ${{ env.DIST }}\*
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: pwsh
+        run: |
+          $tag = "${{ github.ref_name }}"
+          $files = @(Get-ChildItem "$env:DIST\*" -File | ForEach-Object { $_.FullName })
+          $exists = $false
+          gh release view $tag *> $null
+          if ($LASTEXITCODE -eq 0) { $exists = $true }
+          if ($exists) {
+            gh release upload $tag @files --clobber
+          } else {
+            gh release create $tag @files --title "OpenCargoManager $tag" --generate-notes
+          }

@@ -1,6 +1,8 @@
 <script lang="ts">
-  import type { AppSettings, DeleteMode, Exclusion, ScanRoot } from '../types';
+  import { onMount } from 'svelte';
+  import type { AppSettings, DeleteMode, EditorEntry, Exclusion, ScanRoot } from '../types';
   import { api } from '../api';
+  import { formatBytes } from '../format';
   import Icon from './Icon.svelte';
   import Toggle from './Toggle.svelte';
 
@@ -8,37 +10,156 @@
     settings,
     roots,
     exclusions,
+    editors = [],
     onAddRoot,
     onRemoveRoot,
     onToggleRoot,
     onScanRoot,
     onAddExclusion,
     onRemoveExclusion,
+    onSaveEditors,
+    onRedetectEditors,
     onChangeTheme,
     onChangeDeleteMode,
     onChangeCloseToTray,
     onChangeAutoWatch,
+    onChangeStartWithWindows,
+    onChangeStartMinimized,
+    onSaveDataDir,
+    onSaveRescueSettings,
+    onOpenGlobalDebugProfile,
+    onOpenFolder,
     onQuitApp,
   }: {
     settings: AppSettings;
     roots: ScanRoot[];
     exclusions: Exclusion[];
+    editors?: EditorEntry[];
     onAddRoot: (path: string) => Promise<void>;
     onRemoveRoot: (id: number) => Promise<void>;
     onToggleRoot: (id: number, enabled: boolean) => Promise<void>;
     onScanRoot: (path: string) => Promise<void>;
     onAddExclusion: (pattern: string) => Promise<void>;
     onRemoveExclusion: (id: number) => Promise<void>;
+    onSaveEditors?: (next: EditorEntry[]) => Promise<void>;
+    onRedetectEditors?: () => Promise<void>;
     onChangeTheme: (theme: string) => Promise<void>;
     onChangeDeleteMode: (mode: DeleteMode) => Promise<void>;
     onChangeCloseToTray: (enabled: boolean) => Promise<void>;
     onChangeAutoWatch: (enabled: boolean) => Promise<void>;
+    onChangeStartWithWindows: (enabled: boolean) => Promise<void>;
+    onChangeStartMinimized: (enabled: boolean) => Promise<void>;
+    onSaveDataDir: (path: string) => Promise<void>;
+    onSaveRescueSettings: (mode: 'base' | 'inProject', baseDir: string) => Promise<void>;
+    onOpenGlobalDebugProfile?: () => void;
+    onOpenFolder: (path: string) => Promise<void>;
     onQuitApp: () => Promise<void>;
   } = $props();
 
+  let dataDirInput = $state('');
+  let rescueBaseInput = $state('');
+  let rescueFolderPath = $state('');
+  let rescueFolderBytes = $state(0);
+
+  $effect(() => {
+    dataDirInput = settings.dataDir;
+    rescueBaseInput = settings.rescueBaseDir;
+  });
+
+  async function refreshRescueInfo() {
+    try {
+      const [path, bytes] = await api.getRescueFolderInfo();
+      rescueFolderPath = path;
+      rescueFolderBytes = bytes;
+    } catch {
+      // Ignore outside Tauri
+    }
+  }
+
+  onMount(() => {
+    void refreshRescueInfo();
+  });
+
+  async function pickDataDir() {
+    const picked = await api.pickFolder('Select OpenCargoManager data folder');
+    if (!picked) return;
+    dataDirInput = picked;
+    await onSaveDataDir(picked);
+    await refreshRescueInfo();
+  }
+
+  async function saveDataDir() {
+    await onSaveDataDir(dataDirInput.trim());
+    await refreshRescueInfo();
+  }
+
+  async function pickRescueBase() {
+    const picked = await api.pickFolder('Select base folder for rescued artifacts');
+    if (!picked) return;
+    rescueBaseInput = picked;
+    await onSaveRescueSettings(settings.rescueMode, picked);
+    await refreshRescueInfo();
+  }
+
+  async function saveRescueBase() {
+    await onSaveRescueSettings(settings.rescueMode, rescueBaseInput.trim());
+    await refreshRescueInfo();
+  }
+
+  async function changeRescueMode(mode: 'base' | 'inProject') {
+    await onSaveRescueSettings(mode, rescueBaseInput.trim());
+    await refreshRescueInfo();
+  }
+
   let newRoot = $state('');
   let newPattern = $state('');
+  let customEdName = $state('');
+  let customEdCmd = $state('');
+  let customEdArgs = $state('');
   let error = $state<string | null>(null);
+
+  async function toggleEditorHidden(id: string, show: boolean) {
+    if (!onSaveEditors) return;
+    const next = editors.map((e) => (e.id === id ? { ...e, hidden: !show } : e));
+    await onSaveEditors(next);
+  }
+
+  async function removeCustomEditor(id: string) {
+    if (!onSaveEditors) return;
+    const next = editors.filter((e) => e.id !== id);
+    await onSaveEditors(next);
+  }
+
+  async function addCustomEditor() {
+    if (!onSaveEditors || !customEdName.trim() || !customEdCmd.trim()) return;
+    error = null;
+    try {
+      const slug = customEdName
+        .trim()
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-');
+      const id = `custom-${slug}-${Date.now().toString(36)}`;
+      const args = customEdArgs
+        .trim()
+        .split(/\s+/)
+        .filter(Boolean);
+      const entry: EditorEntry = {
+        id,
+        name: customEdName.trim(),
+        command: customEdCmd.trim(),
+        args,
+        hidden: false,
+        isCustom: true,
+        available: true,
+      };
+      await onSaveEditors([...editors, entry]);
+      customEdName = '';
+      customEdCmd = '';
+      customEdArgs = '';
+    } catch (e) {
+      error = String(e);
+    }
+  }
 
   async function pickRoot() {
     error = null;
@@ -73,12 +194,65 @@
   }
 </script>
 
-<div class="settings-view">
-  <h1>Settings</h1>
+<div class="page-shell">
+  <div class="page-header-fixed">
+    <div class="page-stack page-narrow">
+      <div class="page-header card">
+        <div class="page-header-main">
+          <h1 class="page-title">Settings</h1>
+          <p class="page-sub">Configure scan roots, exclusions, editors, theme, and background behavior.</p>
+        </div>
+      </div>
+    </div>
+  </div>
 
-  {#if error}
-    <div class="error">{error}</div>
-  {/if}
+  <div class="page-body">
+    <div class="page-stack page-narrow">
+
+    {#if error}
+      <div class="error" role="alert">{error}</div>
+    {/if}
+
+  <section class="card section">
+    <div class="section-head">
+      <div>
+        <h2>Appearance</h2>
+        <p class="muted">Choose Light, Dark, or follow your System theme automatically.</p>
+      </div>
+      <div class="theme-seg" role="radiogroup" aria-label="Color theme">
+        <button
+          type="button"
+          role="radio"
+          aria-checked={settings.theme === 'light'}
+          class={['theme-opt', settings.theme === 'light' && 'active']}
+          onclick={() => void onChangeTheme('light')}
+        >
+          <Icon name="sun" size={14} />
+          <span>Light</span>
+        </button>
+        <button
+          type="button"
+          role="radio"
+          aria-checked={settings.theme === 'dark'}
+          class={['theme-opt', settings.theme === 'dark' && 'active']}
+          onclick={() => void onChangeTheme('dark')}
+        >
+          <Icon name="moon" size={14} />
+          <span>Dark</span>
+        </button>
+        <button
+          type="button"
+          role="radio"
+          aria-checked={settings.theme === 'system'}
+          class={['theme-opt', settings.theme === 'system' && 'active']}
+          onclick={() => void onChangeTheme('system')}
+        >
+          <Icon name="monitor" size={14} />
+          <span>System</span>
+        </button>
+      </div>
+    </div>
+  </section>
 
   <section class="card section">
     <div class="section-head">
@@ -100,10 +274,12 @@
         bind:value={newRoot}
         onkeydown={(e) => e.key === 'Enter' && submitRoot()}
       />
-      <button type="button" class="btn" disabled={!newRoot.trim()} onclick={submitRoot}>
-        <Icon name="plus" size={14} />
-        <span>Add</span>
-      </button>
+      <span class="tt-wrap" data-tooltip={!newRoot.trim() ? 'Enter a folder path first.' : undefined}>
+        <button type="button" class="btn" disabled={!newRoot.trim()} onclick={submitRoot}>
+          <Icon name="plus" size={14} />
+          <span>Add</span>
+        </button>
+      </span>
     </div>
 
     {#if roots.length === 0}
@@ -120,11 +296,11 @@
               />
               <span class="mono">{root.path}</span>
             </div>
-            <div class="root-actions">
+            <div class="root-actions btn-group">
               <button
                 type="button"
                 class="btn btn-ghost btn-sm"
-                title="Scan only this folder"
+                data-tooltip="Scan only this folder"
                 onclick={() => onScanRoot(root.path)}
               >
                 <Icon name="scan" size={13} />
@@ -157,10 +333,12 @@
         bind:value={newPattern}
         onkeydown={(e) => e.key === 'Enter' && submitPattern()}
       />
-      <button type="button" class="btn" disabled={!newPattern.trim()} onclick={submitPattern}>
-        <Icon name="plus" size={14} />
-        <span>Add</span>
-      </button>
+      <span class="tt-wrap" data-tooltip={!newPattern.trim() ? 'Enter a glob pattern first.' : undefined}>
+        <button type="button" class="btn" disabled={!newPattern.trim()} onclick={submitPattern}>
+          <Icon name="plus" size={14} />
+          <span>Add</span>
+        </button>
+      </span>
     </div>
 
     {#if exclusions.length === 0}
@@ -178,24 +356,6 @@
         {/each}
       </div>
     {/if}
-  </section>
-
-  <section class="card section">
-    <div class="section-head">
-      <div>
-        <h2>Appearance</h2>
-        <p class="muted">Match system theme or force light/dark.</p>
-      </div>
-      <select
-        class="select"
-        value={settings.theme}
-        onchange={(e) => onChangeTheme((e.currentTarget as HTMLSelectElement).value)}
-      >
-        <option value="system">System</option>
-        <option value="light">Light</option>
-        <option value="dark">Dark</option>
-      </select>
-    </div>
   </section>
 
   <section class="card section">
@@ -220,6 +380,91 @@
   <section class="card section">
     <div class="section-head">
       <div>
+        <h2>Editors (right-click menu)</h2>
+        <p class="muted">Auto-detected editors and custom executables shown under "Open with editor" on project rows. Toggle off to hide from the menu.</p>
+      </div>
+      {#if onRedetectEditors}
+        <button type="button" class="btn btn-sm" onclick={() => void onRedetectEditors()}>
+          <Icon name="scan" size={13} />
+          <span>Detect editors</span>
+        </button>
+      {/if}
+    </div>
+
+    {#if editors.length === 0}
+      <div class="muted empty-line">No editors detected yet. Add one below.</div>
+    {:else}
+      <div class="item-list">
+        {#each editors as ed (ed.id)}
+          <div class="item-row">
+            <div class="root-label">
+              <Toggle
+                checked={!ed.hidden}
+                ariaLabel="Show {ed.name} in right-click menu"
+                onchange={(show) => void toggleEditorHidden(ed.id, show)}
+              />
+              <div>
+                <div style="font-weight: 500;">
+                  {ed.name}
+                  {#if !ed.available}<span class="muted small"> (not found)</span>{/if}
+                  {#if ed.isCustom}<span class="muted small"> · custom</span>{/if}
+                </div>
+                <div class="mono muted" style="font-size: 11px;">{ed.command}</div>
+              </div>
+            </div>
+            {#if ed.isCustom}
+              <button type="button" class="btn btn-ghost btn-sm" onclick={() => void removeCustomEditor(ed.id)}>
+                <Icon name="trash" size={13} />
+                <span>Remove</span>
+              </button>
+            {/if}
+          </div>
+        {/each}
+      </div>
+    {/if}
+
+    <div class="editor-add-grid">
+      <input
+        type="text"
+        class="input"
+        placeholder="Name (e.g. Fleet)"
+        bind:value={customEdName}
+      />
+      <input
+        type="text"
+        class="input mono"
+        placeholder="Command or full path…"
+        bind:value={customEdCmd}
+      />
+      <input
+        type="text"
+        class="input mono"
+        placeholder="Args (optional)"
+        bind:value={customEdArgs}
+        onkeydown={(e) => e.key === 'Enter' && void addCustomEditor()}
+      />
+      <span
+        class="tt-wrap"
+        data-tooltip={!customEdName.trim() || !customEdCmd.trim()
+          ? 'Enter both an editor name and command or path first.'
+          : undefined}
+      >
+        <button
+          type="button"
+          class="btn"
+          disabled={!customEdName.trim() || !customEdCmd.trim()}
+          onclick={() => void addCustomEditor()}
+        >
+          <Icon name="plus" size={14} />
+          <span>Add</span>
+        </button>
+      </span>
+    </div>
+  </section>
+
+  <section class="card section">
+    <div class="section-head">
+      <div>
         <h2>Auto-watch folders</h2>
         <p class="muted">
           Watch enabled scan roots for new or cleaned projects and refresh only the changed project automatically — no full rescan needed.
@@ -234,6 +479,118 @@
         <span>Watch changes</span>
       </div>
     </div>
+  </section>
+
+  <section class="card section">
+    <div class="section-head">
+      <div>
+        <h2>Start with Windows</h2>
+        <p class="muted">Launch OpenCargoManager automatically when you sign in so watching and scheduled rules keep running.</p>
+      </div>
+      <div class="toggle-label">
+        <Toggle
+          checked={settings.startWithWindows}
+          ariaLabel="Start with Windows"
+          onchange={(next) => onChangeStartWithWindows(next)}
+        />
+        <span>{settings.startWithWindows ? 'Enabled' : 'Disabled'}</span>
+      </div>
+    </div>
+    <div class="section-head" style="padding-top: var(--space-3); border-top: 1px solid var(--line-subtle);">
+      <div>
+        <h3 style="margin: 0; font-size: var(--text-base); font-weight: 600;">Start minimized</h3>
+        <p class="muted">Start hidden to the system tray (or minimized if close to tray is off). Passes <code>--minimized</code> when launching with Windows.</p>
+      </div>
+      <div class="toggle-label">
+        <Toggle
+          checked={settings.startMinimized}
+          ariaLabel="Start minimized"
+          onchange={(next) => onChangeStartMinimized(next)}
+        />
+        <span>{settings.startMinimized ? 'Enabled' : 'Disabled'}</span>
+      </div>
+    </div>
+  </section>
+
+  <section class="card section">
+    <div class="section-head">
+      <div>
+        <h2>Data &amp; rescue folders</h2>
+        <p class="muted">Default data folder is <code>&lt;user home&gt;\OpenCargoManager</code>. Rescued artifacts are never auto-cleaned.</p>
+      </div>
+      {#if rescueFolderPath}
+        <div class="root-actions">
+          <span class="tag tag-accent num">{formatBytes(rescueFolderBytes)} rescued</span>
+          <button type="button" class="btn btn-sm" onclick={() => void onOpenFolder(rescueFolderPath)}>
+            <Icon name="folder" size={13} />
+            <span>Open folder</span>
+          </button>
+        </div>
+      {/if}
+    </div>
+
+    <div class="add-row">
+      <input
+        type="text"
+        class="input mono"
+        placeholder="Data folder (blank = <user home>\OpenCargoManager)"
+        bind:value={dataDirInput}
+        aria-label="OpenCargoManager data folder"
+        onkeydown={(e) => e.key === 'Enter' && void saveDataDir()}
+      />
+      <button type="button" class="btn btn-sm" onclick={() => void pickDataDir()}>
+        <Icon name="folder" size={13} />
+        <span>Browse…</span>
+      </button>
+      <button type="button" class="btn btn-sm" onclick={() => void saveDataDir()}>
+        <Icon name="check" size={13} />
+        <span>Save</span>
+      </button>
+    </div>
+
+    <div class="section-head" style="padding-top: var(--space-3); border-top: 1px solid var(--line-subtle);">
+      <div>
+        <h3 style="margin: 0; font-size: var(--text-base); font-weight: 600;">Default rescue destination</h3>
+        <p class="muted">Orphaned target folders always use the base folder.</p>
+      </div>
+      <select
+        class="select"
+        value={settings.rescueMode}
+        aria-label="Default rescue destination mode"
+        onchange={(e) => void changeRescueMode((e.currentTarget as HTMLSelectElement).value as 'base' | 'inProject')}
+      >
+        <option value="base">Base folder (&lt;base&gt;\&lt;project&gt;\&lt;date&gt;\)</option>
+        <option value="inProject">Inside project (&lt;project&gt;\rescue-artifacts)</option>
+      </select>
+    </div>
+
+    {#if settings.rescueMode === 'inProject'}
+      <div class="callout-hint">
+        OpenCargoManager will not edit your <code>.gitignore</code>. Add <code>rescue-artifacts/</code> to <code>.gitignore</code> if you do not want rescued binaries committed.
+      </div>
+    {/if}
+
+    <div class="add-row">
+      <input
+        type="text"
+        class="input mono"
+        placeholder="Custom rescue base folder (blank = <data folder>\Rescued)"
+        bind:value={rescueBaseInput}
+        aria-label="Custom rescue base folder"
+        onkeydown={(e) => e.key === 'Enter' && void saveRescueBase()}
+      />
+      <button type="button" class="btn btn-sm" onclick={() => void pickRescueBase()}>
+        <Icon name="folder" size={13} />
+        <span>Browse…</span>
+      </button>
+      <button type="button" class="btn btn-sm" onclick={() => void saveRescueBase()}>
+        <Icon name="check" size={13} />
+        <span>Save</span>
+      </button>
+    </div>
+    {#if rescueFolderPath}
+      <div class="muted small mono">Active rescue base: {rescueFolderPath}</div>
+    {/if}
   </section>
 
   <section class="card section">
@@ -260,6 +617,23 @@
   </section>
 
   <section class="card section">
+    <div class="section-head">
+      <div>
+        <h2>Reduce debug size (all projects)</h2>
+        <p class="muted">
+          Applies <code>profile.dev</code> debug presets to <code>CARGO_HOME/config.toml</code> with exact diff preview and restore. Settings in <code>config.toml</code> override <code>Cargo.toml</code>.
+        </p>
+      </div>
+      {#if onOpenGlobalDebugProfile}
+        <button type="button" class="btn btn-sm" onclick={onOpenGlobalDebugProfile}>
+          <Icon name="tools" size={13} />
+          <span>Configure…</span>
+        </button>
+      {/if}
+    </div>
+  </section>
+
+  <section class="card section">
     <h2>Detected environments</h2>
     <div class="env-grid">
       <div>
@@ -272,80 +646,85 @@
       </div>
     </div>
   </section>
+    </div>
+  </div>
 </div>
 
 <style>
-  .settings-view {
-    padding: 20px;
-    overflow-y: auto;
-    height: 100%;
-    display: flex;
-    flex-direction: column;
-    gap: 16px;
-    max-width: 820px;
-  }
-
-  h1 {
-    margin: 0;
-    font-size: 20px;
-    font-weight: 600;
-  }
-
   h2 {
     margin: 0;
-    font-size: 16px;
+    font-size: var(--text-md);
     font-weight: 600;
   }
 
   .section {
-    padding: 16px 20px;
+    padding: var(--space-4) var(--space-5);
     display: flex;
     flex-direction: column;
-    gap: 12px;
+    gap: var(--space-3);
   }
 
   .section-head {
     display: flex;
     align-items: flex-start;
     justify-content: space-between;
-    gap: 16px;
+    gap: var(--space-4);
     flex-wrap: wrap;
+  }
+
+  .section-head > div:first-child {
+    flex: 1;
+    min-width: 220px;
   }
 
   .section-head p {
     margin: 2px 0 0;
-    font-size: 13px;
+    font-size: var(--text-base);
   }
 
   .section-head code {
     font-family: var(--font-mono);
-    font-size: 12px;
+    font-size: var(--text-sm);
     background: var(--surface-alt);
-    padding: 0 4px;
-    border-radius: 3px;
+    padding: 0 var(--space-1);
+    border-radius: var(--radius-xs);
   }
 
   .add-row {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: var(--space-2);
+  }
+
+  .editor-add-grid {
+    display: grid;
+    grid-template-columns: 140px 1fr 140px auto;
+    gap: var(--space-2);
+    align-items: center;
+  }
+
+  @media (max-width: 780px) {
+    .editor-add-grid {
+      grid-template-columns: 1fr 1fr;
+    }
   }
 
   .add-row .input {
     flex: 1;
+    min-width: 0;
   }
 
   .item-list {
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    gap: var(--space-1);
   }
 
   .item-row {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 10px;
+    gap: var(--space-2);
     padding: 6px 10px;
     border-radius: var(--radius-sm);
     border: 1px solid var(--line-subtle);
@@ -355,7 +734,7 @@
   .root-label {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: var(--space-2);
     cursor: pointer;
     min-width: 0;
     word-break: break-all;
@@ -364,40 +743,87 @@
   .root-actions {
     display: flex;
     align-items: center;
-    gap: 4px;
+    gap: var(--space-1);
     flex-shrink: 0;
   }
 
   .toggle-label {
     display: inline-flex;
     align-items: center;
-    gap: 8px;
+    gap: var(--space-2);
     cursor: pointer;
-    font-size: 13px;
+    font-size: var(--text-base);
     font-weight: 500;
     white-space: nowrap;
   }
 
   .empty-line {
-    font-size: 13px;
+    font-size: var(--text-base);
   }
 
   .env-grid {
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: var(--space-2);
     word-break: break-all;
   }
 
-  .small {
-    font-size: 12px;
-  }
-
   .error {
-    font-size: 13px;
+    font-size: var(--text-base);
     color: var(--danger);
     background: var(--danger-soft);
-    padding: 8px 12px;
-    border-radius: 4px;
+    padding: var(--space-2) var(--space-3);
+    border-radius: var(--radius-sm);
+  }
+
+  .callout-hint {
+    font-size: var(--text-sm);
+    color: var(--warn);
+    background: var(--warn-soft);
+    border: 1px solid color-mix(in srgb, var(--warn) 28%, transparent);
+    padding: var(--space-2) var(--space-3);
+    border-radius: var(--radius-sm);
+  }
+
+  .theme-seg {
+    display: inline-flex;
+    align-items: center;
+    padding: 3px;
+    gap: 2px;
+    border-radius: var(--radius-sm);
+    background: var(--surface-alt);
+    border: 1px solid var(--line);
+    flex-shrink: 0;
+  }
+
+  .theme-opt {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: calc(var(--control-h) - 6px);
+    padding: 0 12px;
+    border: 0;
+    border-radius: var(--radius-xs);
+    background: transparent;
+    color: var(--muted);
+    font-size: var(--text-sm);
+    font-weight: 500;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+
+  .theme-opt:hover {
+    color: var(--text);
+  }
+
+  .theme-opt.active {
+    background: var(--surface-solid);
+    color: var(--accent);
+    font-weight: 600;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+  }
+
+  :global([data-theme='dark']) .theme-opt.active {
+    background: var(--accent-soft);
   }
 </style>

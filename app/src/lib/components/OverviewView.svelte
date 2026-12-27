@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { DiskUsageBreakdown, ProjectRecord } from '../types';
+  import type { DiskUsageBreakdown, Item, ProjectRecord } from '../types';
   import { formatBytes, formatRelativeTime } from '../format';
   import DiskStrip from './DiskStrip.svelte';
   import SafetyBadge from './SafetyBadge.svelte';
@@ -8,9 +8,7 @@
   let {
     breakdown,
     projects,
-    scanning,
-    onScan,
-    onCancelScan,
+    cacheItems = [],
     onAddFolder,
     onFreeSpace,
     onOpenProject,
@@ -18,9 +16,7 @@
   }: {
     breakdown: DiskUsageBreakdown;
     projects: ProjectRecord[];
-    scanning: boolean;
-    onScan: () => void;
-    onCancelScan: () => void;
+    cacheItems?: Item[];
     onAddFolder: () => void;
     onFreeSpace: () => void;
     onOpenProject: (project: ProjectRecord) => void;
@@ -29,6 +25,23 @@
 
   const withOutput = $derived(projects.filter((p) => p.totalBytes > 0));
   const cleanCount = $derived(projects.length - withOutput.length);
+  const busySafeItems = $derived([
+    ...projects.flatMap((p) => p.items.filter((i) => i.safety === 'safe' && i.inUse)),
+    ...cacheItems.filter((i) => i.safety === 'safe' && i.inUse),
+  ]);
+  const busySafeBytes = $derived(busySafeItems.reduce((sum, i) => sum + i.bytes, 0));
+  const busySafeReasons = $derived(
+    [...new Set(busySafeItems.map((i) => i.inUseReason?.trim()).filter((r): r is string => Boolean(r)))]
+  );
+  const freeDisabledReason = $derived(
+    breakdown.safeBytes > 0
+      ? ''
+      : busySafeBytes > 0
+        ? busySafeReasons.length === 1
+          ? `${formatBytes(busySafeBytes)} of safe items are in use: ${busySafeReasons[0]}`
+          : `${formatBytes(busySafeBytes)} of safe items are currently in use (active build or running executable).`
+        : 'No safe items available to clean right now.'
+  );
   const biggest = $derived(
     [...withOutput].sort((a, b) => b.totalBytes - a.totalBytes).slice(0, 6)
   );
@@ -40,156 +53,154 @@
   );
 </script>
 
-<div class="overview">
-  <div class="hero card">
-    <div class="hero-top">
-      <div>
-        <div class="hero-value num">{formatBytes(breakdown.totalBytes)}</div>
-        <div class="hero-label muted">
-          used by Rust
-          {#if breakdown.safeBytes > 0}
-            · <span class="safe-hint">{formatBytes(breakdown.safeBytes)} safe to remove</span>
-          {/if}
+<div class="page-shell">
+  <div class="page-header-fixed">
+    <div class="hero card">
+      <div class="hero-top">
+        <div>
+          <div class="hero-value num">{formatBytes(breakdown.totalBytes)}</div>
+          <div class="hero-label muted">
+            used by Rust
+            {#if breakdown.safeBytes > 0}
+              · <span class="safe-hint">{formatBytes(breakdown.safeBytes)} safe to remove</span>
+            {/if}
+          </div>
+        </div>
+        <div class="hero-actions">
+          <span
+            class="tt-wrap"
+            data-tooltip={freeDisabledReason || `Clean ${formatBytes(breakdown.safeBytes)} of safe items`}
+          >
+            <button
+              type="button"
+              class="btn btn-primary"
+              disabled={breakdown.safeBytes === 0}
+              onclick={onFreeSpace}
+            >
+              <Icon name="clean" size={14} />
+              <span>Free safe space</span>
+            </button>
+          </span>
         </div>
       </div>
-      <div class="hero-actions">
-        {#if scanning}
-          <button type="button" class="btn" onclick={onCancelScan}>
-            <Icon name="stop" size={14} />
-            <span>Cancel</span>
-          </button>
-        {:else}
-          <button type="button" class="btn" onclick={onScan}>
-            <Icon name="scan" size={14} />
-            <span>Scan</span>
-          </button>
-        {/if}
-        <button
-          type="button"
-          class="btn btn-primary"
-          disabled={breakdown.safeBytes === 0 || scanning}
-          onclick={onFreeSpace}
-        >
-          <Icon name="clean" size={14} />
-          <span>Free safe space</span>
-        </button>
-      </div>
-    </div>
 
-    <DiskStrip {breakdown} />
+      {#if breakdown.safeBytes === 0 && busySafeBytes > 0}
+        <div class="busy-safe-hint small">
+          <Icon name="clock" size={13} />
+          <span>{freeDisabledReason}</span>
+        </div>
+      {/if}
+
+      <DiskStrip {breakdown} />
+    </div>
   </div>
 
-  {#if projects.length === 0 && !scanning}
-    <div class="empty card">
-      <div class="empty-icon" aria-hidden="true">
-        <Icon name="folderPlus" size={22} />
+  <div class="page-body">
+    <div class="page-stack">
+    {#if projects.length === 0}
+      <div class="empty-state card">
+        <div class="empty-state-icon" aria-hidden="true">
+          <Icon name="folderPlus" size={20} />
+        </div>
+        <h3 class="empty-state-title">No Rust projects in these folders yet</h3>
+        <p class="empty-state-text">Add a folder containing your Rust or Tauri projects to see build output sizes.</p>
+        <div class="empty-state-actions btn-group">
+          <button type="button" class="btn btn-primary" onclick={onAddFolder}>
+            <Icon name="folderPlus" size={15} />
+            <span>Add folder</span>
+          </button>
+          <button type="button" class="btn" onclick={onGoSettings}>
+            <Icon name="settings" size={14} />
+            <span>Manage folders</span>
+          </button>
+        </div>
       </div>
-      <h3>No Rust projects in these folders yet</h3>
-      <p class="muted">Add a folder containing your Rust or Tauri projects to see build output sizes.</p>
-      <div class="empty-actions">
-        <button type="button" class="btn btn-primary" onclick={onAddFolder}>
-          <Icon name="folderPlus" size={15} />
-          <span>Add folder</span>
-        </button>
-        <button type="button" class="btn" onclick={onGoSettings}>
-          <Icon name="settings" size={14} />
-          <span>Manage folders</span>
-        </button>
+    {:else if withOutput.length === 0}
+      <div class="empty-state card">
+        <div class="empty-state-icon" aria-hidden="true">
+          <Icon name="check" size={20} />
+        </div>
+        <h3 class="empty-state-title">All {projects.length} discovered projects are clean</h3>
+        <p class="empty-state-text">
+          Watching your folders — any new Cargo build output will appear automatically without rescanning everything.
+        </p>
+        <div class="empty-state-actions btn-group">
+          <button type="button" class="btn" onclick={onAddFolder}>
+            <Icon name="folderPlus" size={14} />
+            <span>Add folder</span>
+          </button>
+          <button type="button" class="btn" onclick={() => onOpenProject(projects[0])}>
+            <Icon name="projects" size={14} />
+            <span>View {projects.length} projects</span>
+          </button>
+        </div>
       </div>
-    </div>
-  {:else if withOutput.length === 0 && !scanning}
-    <div class="empty card">
-      <div class="empty-icon" aria-hidden="true">
-        <Icon name="check" size={22} />
-      </div>
-      <h3>All {projects.length} discovered projects are clean</h3>
-      <p class="muted">
-        Watching your folders — any new Cargo build output will appear automatically without rescanning everything.
-      </p>
-      <div class="empty-actions">
-        <button type="button" class="btn" onclick={onAddFolder}>
-          <Icon name="folderPlus" size={14} />
-          <span>Add folder</span>
-        </button>
-        <button type="button" class="btn" onclick={() => onOpenProject(projects[0])}>
-          <Icon name="projects" size={14} />
-          <span>View {projects.length} projects</span>
-        </button>
-      </div>
-    </div>
-  {:else}
-    {#if cleanCount > 0}
-      <div class="muted summary-line">
-        {withOutput.length} project(s) with build output · {cleanCount} clean project(s) tracked
+    {:else}
+      {#if cleanCount > 0}
+        <div class="muted summary-line small">
+          {withOutput.length} project(s) with build output · {cleanCount} clean project(s) tracked
+        </div>
+      {/if}
+      <div class="grid">
+        <section class="card list-card">
+          <div class="list-header">
+            <h2 class="section-title">Biggest projects</h2>
+            <span class="muted small">By build output</span>
+          </div>
+          <div class="rows">
+            {#each biggest as p (p.id)}
+              <button type="button" class="row-btn" onclick={() => onOpenProject(p)}>
+                <div class="row-main">
+                  <span class="row-name">{p.name}</span>
+                  <SafetyBadge safety={p.safety} inUse={p.inUse} />
+                </div>
+                <span class="num row-size">{formatBytes(p.totalBytes)}</span>
+              </button>
+            {/each}
+          </div>
+        </section>
+
+        <section class="card list-card">
+          <div class="list-header">
+            <h2 class="section-title">Stalest projects</h2>
+            <span class="muted small">Oldest build output</span>
+          </div>
+          <div class="rows">
+            {#each stalest as p (p.id)}
+              <button type="button" class="row-btn" onclick={() => onOpenProject(p)}>
+                <div class="row-main">
+                  <span class="row-name">{p.name}</span>
+                  <span class="muted small">{formatRelativeTime(p.lastModified)}</span>
+                </div>
+                <span class="num row-size">{formatBytes(p.totalBytes)}</span>
+              </button>
+            {/each}
+          </div>
+        </section>
       </div>
     {/if}
-    <div class="grid">
-      <section class="card list-card">
-        <div class="list-header">
-          <h2>Biggest projects</h2>
-          <span class="muted small">By build output</span>
-        </div>
-        <div class="rows">
-          {#each biggest as p (p.id)}
-            <button type="button" class="row-btn" onclick={() => onOpenProject(p)}>
-              <div class="row-main">
-                <span class="row-name">{p.name}</span>
-                <SafetyBadge safety={p.safety} inUse={p.inUse} />
-              </div>
-              <span class="num row-size">{formatBytes(p.totalBytes)}</span>
-            </button>
-          {/each}
-        </div>
-      </section>
-
-      <section class="card list-card">
-        <div class="list-header">
-          <h2>Stalest projects</h2>
-          <span class="muted small">Oldest build output</span>
-        </div>
-        <div class="rows">
-          {#each stalest as p (p.id)}
-            <button type="button" class="row-btn" onclick={() => onOpenProject(p)}>
-              <div class="row-main">
-                <span class="row-name">{p.name}</span>
-                <span class="muted small">{formatRelativeTime(p.lastModified)}</span>
-              </div>
-              <span class="num row-size">{formatBytes(p.totalBytes)}</span>
-            </button>
-          {/each}
-        </div>
-      </section>
     </div>
-  {/if}
+  </div>
 </div>
 
 <style>
-  .overview {
-    display: flex;
-    flex-direction: column;
-    gap: 16px;
-    padding: 20px;
-    overflow-y: auto;
-    height: 100%;
-  }
-
   .hero {
-    padding: 24px;
+    padding: var(--space-6);
     display: flex;
     flex-direction: column;
-    gap: 18px;
+    gap: var(--space-4);
   }
 
   .hero-top {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 16px;
+    gap: var(--space-4);
     flex-wrap: wrap;
   }
 
   .hero-value {
-    font-size: 36px;
+    font-size: var(--text-xl);
     font-weight: 700;
     line-height: 1.1;
     letter-spacing: -0.035em;
@@ -197,8 +208,8 @@
   }
 
   .hero-label {
-    font-size: 13.5px;
-    margin-top: 4px;
+    font-size: var(--text-base);
+    margin-top: var(--space-1);
   }
 
   .safe-hint {
@@ -206,107 +217,66 @@
     font-weight: 600;
   }
 
+  .busy-safe-hint {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 10px;
+    border-radius: var(--radius-sm);
+    background: var(--warn-soft);
+    color: var(--warn);
+    align-self: flex-start;
+  }
+
   .hero-actions {
     display: flex;
-    gap: 8px;
-  }
-
-  .empty {
-    padding: 44px 24px;
-    text-align: center;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 10px;
-  }
-
-  .empty-icon {
-    width: 48px;
-    height: 48px;
-    border-radius: 14px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    background: var(--accent-soft);
-    color: var(--accent);
-    border: 1px solid color-mix(in srgb, var(--accent) 20%, transparent);
-    margin-bottom: 4px;
-  }
-
-  .empty h3 {
-    margin: 0;
-    font-size: 16px;
-    font-weight: 600;
-    letter-spacing: -0.015em;
-  }
-
-  .empty p {
-    margin: 0;
-    font-size: 13px;
-    max-width: 420px;
-  }
-
-  .empty-actions {
-    display: flex;
-    gap: 8px;
-    margin-top: 6px;
-    flex-wrap: wrap;
-    justify-content: center;
+    gap: var(--space-2);
   }
 
   .summary-line {
-    font-size: 12.5px;
-    padding: 0 4px;
+    padding: 0 var(--space-1);
   }
 
   .grid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
-    gap: 16px;
+    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+    gap: var(--space-4);
   }
 
   .list-card {
-    padding: 16px;
+    padding: var(--space-4);
     display: flex;
     flex-direction: column;
-    gap: 10px;
+    gap: var(--space-3);
+    min-width: 0;
   }
 
   .list-header {
     display: flex;
     align-items: baseline;
     justify-content: space-between;
-    gap: 8px;
-  }
-
-  .list-header h2 {
-    margin: 0;
-    font-size: 16px;
-    font-weight: 600;
-  }
-
-  .small {
-    font-size: 12px;
+    gap: var(--space-2);
   }
 
   .rows {
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    gap: var(--space-1);
   }
 
   .row-btn {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 12px;
+    gap: var(--space-3);
     width: 100%;
-    padding: 8px 10px;
-    border-radius: 4px;
+    padding: var(--space-2) var(--space-3);
+    border-radius: var(--radius-sm);
     border: 1px solid transparent;
     background: transparent;
     cursor: pointer;
     text-align: left;
+    min-width: 0;
     transition: background-color 100ms ease, border-color 100ms ease;
   }
 
@@ -318,7 +288,7 @@
   .row-main {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: var(--space-2);
     min-width: 0;
     flex-wrap: wrap;
   }
@@ -332,6 +302,7 @@
 
   .row-size {
     font-weight: 600;
-    font-size: 13px;
+    font-size: var(--text-base);
+    flex-shrink: 0;
   }
 </style>

@@ -4,7 +4,7 @@
   #define AppVersion "0.1.0"
 #endif
 #ifndef SourceExe
-  #define SourceExe "..\release\OpenCargoManager.exe"
+  #define SourceExe "..\release\ocm.exe"
 #endif
 #ifndef LibDir
   #define LibDir "..\release"
@@ -22,14 +22,14 @@ DefaultDirName={autopf}\{#AppName}
 DefaultGroupName={#AppName}
 DisableDirPage=no
 UsePreviousAppDir=yes
-PrivilegesRequired=lowest
-PrivilegesRequiredOverridesAllowed=commandline dialog
+PrivilegesRequired=admin
+PrivilegesRequiredOverridesAllowed=commandline
 AllowNoIcons=yes
 DisableProgramGroupPage=no
 OutputDir={#OutputDir}
 OutputBaseFilename=OpenCargoManager-{#AppVersion}-setup
-UninstallDisplayIcon={app}\OpenCargoManager.exe
-SetupIconFile=..\app\src-tauri\icons\icon.ico
+UninstallDisplayIcon={app}\ocm.exe
+SetupIconFile=setup.ico
 Compression=lzma
 SolidCompression=yes
 ArchitecturesInstallIn64BitMode=x64compatible
@@ -40,16 +40,16 @@ RestartApplications=yes
 
 [Files]
 Source: "{#SourceExe}"; DestDir: "{app}"; Flags: ignoreversion
-Source: "{#LibDir}\ocm.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#LibDir}\ocmc.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#LibDir}\*.dll"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist
 
 [Tasks]
 Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription: "Additional shortcuts:"
 
 [Icons]
-Name: "{autoprograms}\{#AppName}"; Filename: "{app}\OpenCargoManager.exe"; WorkingDir: "{app}"
-Name: "{autodesktop}\{#AppName}"; Filename: "{app}\OpenCargoManager.exe"; WorkingDir: "{app}"; Tasks: desktopicon
-Name: "{autoprograms}\{#AppName} CLI"; Filename: "{app}\ocm.exe"; WorkingDir: "{app}"
+Name: "{autoprograms}\{#AppName}"; Filename: "{app}\ocm.exe"; WorkingDir: "{app}"
+Name: "{autodesktop}\{#AppName}"; Filename: "{app}\ocm.exe"; WorkingDir: "{app}"; Tasks: desktopicon
+Name: "{autoprograms}\{#AppName} CLI"; Filename: "{app}\ocmc.exe"; IconFilename: "{app}\ocmc.exe"; WorkingDir: "{app}"
 
 [Run]
-Filename: "{app}\OpenCargoManager.exe"; Description: "Launch {#AppName}"; WorkingDir: "{app}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\ocm.exe"; Description: "Launch {#AppName}"; WorkingDir: "{app}"; Flags: nowait postinstall skipifsilent

@@ -7,17 +7,28 @@
     onSelect,
     projectCount = 0,
     compact = false,
+    theme = 'system',
+    onCycleTheme,
   }: {
     active: NavTab;
     onSelect: (tab: NavTab) => void;
     projectCount?: number;
     compact?: boolean;
+    theme?: string;
+    onCycleTheme?: (next: 'light' | 'dark' | 'system') => void;
   } = $props();
+
+  const themeMeta = $derived.by((): { label: string; icon: IconName; next: 'light' | 'dark' | 'system'; nextLabel: string } => {
+    if (theme === 'light') return { label: 'Light', icon: 'sun', next: 'dark', nextLabel: 'Dark' };
+    if (theme === 'dark') return { label: 'Dark', icon: 'moon', next: 'system', nextLabel: 'System' };
+    return { label: 'System', icon: 'monitor', next: 'light', nextLabel: 'Light' };
+  });
 
   const items: { id: NavTab; label: string; icon: IconName }[] = [
     { id: 'overview', label: 'Overview', icon: 'overview' },
     { id: 'projects', label: 'Projects', icon: 'projects' },
     { id: 'cache', label: 'Cache', icon: 'cache' },
+    { id: 'rules', label: 'Rules', icon: 'rules' },
     { id: 'tools', label: 'Tools', icon: 'tools' },
     { id: 'history', label: 'History', icon: 'history' },
     { id: 'settings', label: 'Settings', icon: 'settings' },
@@ -30,7 +41,7 @@
       <button
         type="button"
         class={['nav-item', active === item.id && 'active']}
-        title={compact ? item.label : undefined}
+        data-tooltip={compact ? item.label : undefined}
         aria-current={active === item.id ? 'page' : undefined}
         onclick={() => onSelect(item.id)}
       >
@@ -47,12 +58,30 @@
     {/each}
   </div>
 
-  {#if !compact}
-    <div class="footer">
-      <Icon name="lock" size={12} />
-      <span class="local-pill">Local only · no telemetry</span>
-    </div>
-  {/if}
+  <div class="bottom-area">
+    {#if onCycleTheme}
+      <button
+        type="button"
+        class={['theme-btn', compact && 'compact-btn']}
+        aria-label="Theme: {themeMeta.label}. Switch to {themeMeta.nextLabel}."
+        data-tooltip="Theme: {themeMeta.label} (click for {themeMeta.nextLabel})"
+        onclick={() => onCycleTheme(themeMeta.next)}
+      >
+        <Icon name={themeMeta.icon} size={14} />
+        {#if !compact}
+          <span class="theme-label">{themeMeta.label}</span>
+          <span class="theme-hint muted">{themeMeta.nextLabel} →</span>
+        {/if}
+      </button>
+    {/if}
+
+    {#if !compact}
+      <div class="footer">
+        <Icon name="lock" size={12} />
+        <span class="local-pill">Local only · no telemetry</span>
+      </div>
+    {/if}
+  </div>
 </nav>
 
 <style>
@@ -63,14 +92,14 @@
     display: flex;
     flex-direction: column;
     border-right: 1px solid var(--glass-border);
-    padding: 14px 10px;
-    gap: 12px;
+    padding: var(--space-3) var(--space-2);
+    gap: var(--space-3);
   }
 
   .sidebar.compact {
-    width: 58px;
+    width: 56px;
     align-items: center;
-    padding: 14px 8px;
+    padding: var(--space-3) var(--space-2);
   }
 
   .nav-list {
@@ -91,7 +120,7 @@
     border: 1px solid transparent;
     background: transparent;
     color: var(--muted);
-    font-size: 13.5px;
+    font-size: var(--text-base);
     font-weight: 500;
     cursor: pointer;
     text-align: left;
@@ -127,13 +156,13 @@
   }
 
   .count {
-    font-size: 11.5px;
+    font-size: var(--text-xs);
     font-weight: 600;
     color: var(--muted);
     background: var(--surface-alt);
     border: 1px solid var(--line-subtle);
     padding: 1px 6px;
-    border-radius: 999px;
+    border-radius: var(--radius-pill);
   }
 
   .nav-item.active .count {
@@ -142,9 +171,53 @@
     border-color: color-mix(in srgb, var(--accent) 22%, transparent);
   }
 
-  .footer {
+  .bottom-area {
     margin-top: auto;
-    padding: 10px 8px 2px;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    width: 100%;
+  }
+
+  .theme-btn {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    height: var(--control-h-sm);
+    padding: 0 10px;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--line);
+    background: var(--surface-alt);
+    color: var(--text);
+    font-size: var(--text-sm);
+    font-weight: 500;
+    cursor: pointer;
+    text-align: left;
+    transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
+  }
+
+  .theme-btn:hover {
+    background: var(--surface-hover);
+    border-color: color-mix(in srgb, var(--accent) 34%, transparent);
+    color: var(--accent);
+  }
+
+  .theme-btn.compact-btn {
+    justify-content: center;
+    padding: 0;
+  }
+
+  .theme-label {
+    flex: 1;
+  }
+
+  .theme-hint {
+    font-size: var(--text-xs);
+  }
+
+  .footer {
+    padding: 10px var(--space-2) 2px;
     border-top: 1px solid var(--line-subtle);
     display: flex;
     align-items: center;
@@ -153,7 +226,7 @@
   }
 
   .local-pill {
-    font-size: 11.5px;
+    font-size: var(--text-xs);
     font-weight: 500;
   }
 </style>

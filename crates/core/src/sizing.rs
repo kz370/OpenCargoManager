@@ -165,13 +165,93 @@ pub fn mtime_secs(meta: &fs::Metadata) -> u64 {
         .unwrap_or(0)
 }
 
+/// Returns a fast, lightweight modification-timestamp fingerprint for a Cargo target directory
+/// inspecting only `target/`, direct profile/triple folders, `deps/`, `.fingerprint/`, and `incremental/`.
+/// Avoids recursively walking thousands of build files on incremental refreshes.
+pub fn target_marker_signature(target_dir: &Path) -> String {
+    let mut parts: Vec<String> = Vec::new();
+
+    let push_meta = |out: &mut Vec<String>, label: &str, p: &Path| {
+        if let Ok(m) = fs::symlink_metadata(p) {
+            let stamp = m
+                .modified()
+                .ok()
+                .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+                .map(|d| format!("{}.{}", d.as_secs(), d.subsec_nanos()))
+                .unwrap_or_else(|| "0".into());
+            out.push(format!("{label}={stamp}"));
+        }
+    };
+
+    push_meta(&mut parts, ".", target_dir);
+    let Ok(entries) = fs::read_dir(target_dir) else {
+        return parts.join("|");
+    };
+
+    let mut subdirs: Vec<PathBuf> = entries
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.is_dir() && !is_reparse_or_symlink(p))
+        .collect();
+    subdirs.sort();
+
+    for sub in subdirs {
+        let name = sub
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("")
+            .to_string();
+        if looks_like_target_triple(&name) {
+            push_meta(&mut parts, &name, &sub);
+            if let Ok(tp_entries) = fs::read_dir(&sub) {
+                let mut profiles: Vec<PathBuf> = tp_entries
+                    .flatten()
+                    .map(|e| e.path())
+                    .filter(|p| p.is_dir() && !is_reparse_or_symlink(p))
+                    .collect();
+                profiles.sort();
+                for prof in profiles {
+                    let pname = prof.file_name().and_then(|n| n.to_str()).unwrap_or("");
+                    let key = format!("{name}/{pname}");
+                    push_meta(&mut parts, &key, &prof);
+                    for marker in ["deps", ".fingerprint", "incremental"] {
+                        let mp = prof.join(marker);
+                        if mp.is_dir() {
+                            push_meta(&mut parts, &format!("{key}/{marker}"), &mp);
+                        }
+                    }
+                }
+            }
+        } else if is_profile_dir(&sub) {
+            push_meta(&mut parts, &name, &sub);
+            for marker in ["deps", ".fingerprint", "incremental"] {
+                let mp = sub.join(marker);
+                if mp.is_dir() {
+                    push_meta(&mut parts, &format!("{name}/{marker}"), &mp);
+                }
+            }
+        }
+    }
+
+    parts.join("|")
+}
+
 /// Checks whether a directory name looks like a Rust target triple (e.g., `x86_64-pc-windows-msvc`,
 /// `aarch64-apple-darwin`, `wasm32-unknown-unknown`).
 pub fn looks_like_target_triple(name: &str) -> bool {
     let lower = name.to_ascii_lowercase();
     if matches!(
         lower.as_str(),
-        "debug" | "release" | "tmp" | "doc" | "package" | "criterion" | "llvm-cov-target" | "flycheck" | "rls" | "nextest"
+        "debug"
+            | "release"
+            | "tmp"
+            | "doc"
+            | "package"
+            | "criterion"
+            | "llvm-cov-target"
+            | "flycheck"
+            | "rls"
+            | "nextest"
     ) {
         return false;
     }
@@ -181,7 +261,22 @@ pub fn looks_like_target_triple(name: &str) -> bool {
     }
     matches!(
         parts[0],
-        "x86_64" | "i686" | "i586" | "aarch64" | "arm" | "armv7" | "wasm32" | "wasm64" | "riscv64gc" | "riscv32" | "powerpc64" | "powerpc64le" | "s390x" | "mips" | "mips64" | "loongarch64"
+        "x86_64"
+            | "i686"
+            | "i586"
+            | "aarch64"
+            | "arm"
+            | "armv7"
+            | "wasm32"
+            | "wasm64"
+            | "riscv64gc"
+            | "riscv32"
+            | "powerpc64"
+            | "powerpc64le"
+            | "s390x"
+            | "mips"
+            | "mips64"
+            | "loongarch64"
     )
 }
 
@@ -196,7 +291,8 @@ fn is_profile_dir(dir: &Path) -> bool {
     }
     // Custom Cargo profile directories also hold `.fingerprint` or `deps` + `build`
     dir.join(".fingerprint").is_dir()
-        || (dir.join("deps").is_dir() && (dir.join("incremental").is_dir() || dir.join("build").is_dir()))
+        || (dir.join("deps").is_dir()
+            && (dir.join("incremental").is_dir() || dir.join("build").is_dir()))
 }
 
 pub struct TargetAnalysis {
@@ -246,7 +342,11 @@ pub fn analyze_target_dir(
         if cancel.load(Ordering::Relaxed) {
             return Err(CoreError::Cancelled);
         }
-        let Some(name) = subdir.file_name().and_then(|n| n.to_str()).map(|s| s.to_string()) else {
+        let Some(name) = subdir
+            .file_name()
+            .and_then(|n| n.to_str())
+            .map(|s| s.to_string())
+        else {
             continue;
         };
 
@@ -354,7 +454,8 @@ pub fn analyze_target_dir(
             last_modified = last_modified.max(sz.latest_modified);
             let is_release = name == "release";
             let note = if is_release {
-                "Release build output. May hold installers or binaries you want to rescue first.".into()
+                "Release build output. May hold installers or binaries you want to rescue first."
+                    .into()
             } else {
                 format!("{name} build output. Removing forces a full recompile.")
             };
@@ -388,7 +489,9 @@ pub fn analyze_target_dir(
                         safety: Safety::Safe,
                         in_use,
                         in_use_reason: in_use_reason.clone(),
-                        note: format!("Incremental cache for {name}. Safely recreated on next build."),
+                        note: format!(
+                            "Incremental cache for {name}. Safely recreated on next build."
+                        ),
                         profile: Some(name.clone()),
                         target_triple: None,
                     });

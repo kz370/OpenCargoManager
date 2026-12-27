@@ -16,7 +16,7 @@
   const tone = $derived(inUse ? 'inUse' : clean ? 'clean' : safety);
 </script>
 
-<span class="badge badge-{tone}" title={label}>
+<span class="badge badge-{tone}" data-tooltip={label}>
   {#if inUse}
     <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
       <circle cx="8" cy="8" r="5.5" />
@@ -57,9 +57,9 @@
     display: inline-flex;
     align-items: center;
     gap: 5px;
-    padding: 2px 8px;
-    border-radius: 999px;
-    font-size: 11.5px;
+    padding: 2px var(--space-2);
+    border-radius: var(--radius-pill);
+    font-size: var(--text-sm);
     font-weight: 500;
     line-height: 1.35;
     white-space: nowrap;

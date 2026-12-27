@@ -2,7 +2,8 @@
   import type { Item } from '../types';
   import { formatBytes, formatRelativeTime, kindLabel } from '../format';
   import SafetyBadge from './SafetyBadge.svelte';
-  import Toggle from './Toggle.svelte';
+  import Checkbox from './Checkbox.svelte';
+  import Icon from './Icon.svelte';
 
   let {
     items,
@@ -21,136 +22,115 @@
   const totalBytes = $derived(items.reduce((sum, i) => sum + i.bytes, 0));
 </script>
 
-<div class="cache-view">
-  <div class="header card">
-    <div>
-      <h1>Global Cargo cache</h1>
-      <div class="mono muted path">{cargoHome}</div>
+<div class="page-shell">
+  <div class="page-header-fixed">
+    <div class="page-header card">
+      <div class="page-header-main">
+        <h1 class="page-title">Global Cargo cache</h1>
+        <div class="mono page-sub">{cargoHome}</div>
+      </div>
+      <div class="page-total num">{formatBytes(totalBytes)}</div>
     </div>
-    <div class="total num">{formatBytes(totalBytes)}</div>
   </div>
 
-  <section class="section">
-    <h2 class="section-title">Cache folders</h2>
-    {#if deletable.length === 0}
-      <div class="card empty muted">No Cargo cache folders found yet. Run a scan to inspect your cache.</div>
-    {:else}
-      <div class="card list">
-        {#each deletable as item (item.id)}
-          <div
-            class={[
-              'row',
-              (item.safety === 'keep' || item.inUse) && 'disabled',
-              selectedItemIds.has(item.id) && 'checked',
-            ]}
-            onclick={() => {
-              if (item.safety !== 'keep' && !item.inUse) onToggleItem(item);
-            }}
-            role="presentation"
-          >
-            <Toggle
-              checked={selectedItemIds.has(item.id)}
-              disabled={item.safety === 'keep' || item.inUse}
-              ariaLabel="Select {kindLabel(item.kind)}"
-              onchange={() => onToggleItem(item)}
-            />
-            <div class="row-body">
-              <div class="row-top">
-                <span class="mono name">{kindLabel(item.kind)}</span>
-                <SafetyBadge safety={item.safety} inUse={item.inUse} />
-                <span class="spacer"></span>
-                <span class="num size">{formatBytes(item.bytes)}</span>
-              </div>
-              <div class="note muted">{item.note}</div>
-              <div class="meta muted mono">
-                {item.path} · updated {formatRelativeTime(item.lastModified)}
-              </div>
-              {#if item.inUse && item.inUseReason}
-                <div class="busy-note">{item.inUseReason}</div>
-              {/if}
-            </div>
-          </div>
-        {/each}
-      </div>
-    {/if}
-  </section>
+  <div class="page-body">
+    <div class="page-stack">
 
-  {#if protectedItems.length > 0}
     <section class="section">
-      <h2 class="section-title">Protected & unrecognized (never deletable)</h2>
-      <div class="card list">
-        {#each protectedItems as item (item.id)}
-          <div class="row locked">
-            <Toggle checked={false} disabled ariaLabel="Protected item cannot be selected" />
-            <div class="row-body">
-              <div class="row-top">
-                <span class="mono name">{item.path.split(/[\\/]/).pop()}</span>
-                <SafetyBadge safety="keep" />
-                <span class="spacer"></span>
-                <span class="num size">{formatBytes(item.bytes)}</span>
-              </div>
-              <div class="note muted">{item.note}</div>
-              <div class="meta muted mono">{item.path}</div>
-            </div>
+      <h2 class="section-title">Cache folders</h2>
+      {#if deletable.length === 0}
+        <div class="card empty-state">
+          <div class="empty-state-icon" aria-hidden="true">
+            <Icon name="cache" size={20} />
           </div>
-        {/each}
-      </div>
+          <h3 class="empty-state-title">No Cargo cache folders found</h3>
+          <p class="empty-state-text">Run a scan from the top bar to inspect your global Cargo cache.</p>
+        </div>
+      {:else}
+        <div class="card list">
+          {#each deletable as item (item.id)}
+            <div
+              class={[
+                'row',
+                (item.safety === 'keep' || item.inUse) && 'disabled',
+                selectedItemIds.has(item.id) && 'checked',
+              ]}
+              data-tooltip={item.inUse
+                ? item.inUseReason
+                  ? `In use: ${item.inUseReason}`
+                  : 'Currently in use by an active build or running executable.'
+                : item.safety === 'keep'
+                  ? 'Protected — never deletable.'
+                  : undefined}
+              onclick={() => {
+                if (item.safety !== 'keep' && !item.inUse) onToggleItem(item);
+              }}
+              onkeydown={(e) => {
+                if ((e.key === 'Enter' || e.key === ' ') && item.safety !== 'keep' && !item.inUse) {
+                  e.preventDefault();
+                  onToggleItem(item);
+                }
+              }}
+              role="presentation"
+            >
+              <Checkbox
+                checked={selectedItemIds.has(item.id)}
+                disabled={item.safety === 'keep' || item.inUse}
+                ariaLabel="Select {kindLabel(item.kind)}"
+                onchange={() => onToggleItem(item)}
+              />
+              <div class="row-body">
+                <div class="row-top">
+                  <span class="mono name">{kindLabel(item.kind)}</span>
+                  <SafetyBadge safety={item.safety} inUse={item.inUse} />
+                  <span class="spacer"></span>
+                  <span class="num size">{formatBytes(item.bytes)}</span>
+                </div>
+                <div class="note muted">{item.note}</div>
+                <div class="meta muted mono">
+                  {item.path} · updated {formatRelativeTime(item.lastModified)}
+                </div>
+                {#if item.inUse && item.inUseReason}
+                  <div class="busy-note">{item.inUseReason}</div>
+                {/if}
+              </div>
+            </div>
+          {/each}
+        </div>
+      {/if}
     </section>
-  {/if}
+
+    {#if protectedItems.length > 0}
+      <section class="section">
+        <h2 class="section-title">Protected &amp; unrecognized (never deletable)</h2>
+        <div class="card list">
+          {#each protectedItems as item (item.id)}
+            <div class="row locked" data-tooltip="Protected — never deletable.">
+              <Checkbox checked={false} disabled ariaLabel="Protected item cannot be selected" />
+              <div class="row-body">
+                <div class="row-top">
+                  <span class="mono name">{item.path.split(/[\\/]/).pop()}</span>
+                  <SafetyBadge safety="keep" />
+                  <span class="spacer"></span>
+                  <span class="num size">{formatBytes(item.bytes)}</span>
+                </div>
+                <div class="note muted">{item.note}</div>
+                <div class="meta muted mono">{item.path}</div>
+              </div>
+            </div>
+          {/each}
+        </div>
+      </section>
+    {/if}
+    </div>
+  </div>
 </div>
 
 <style>
-  .cache-view {
-    padding: 20px;
-    overflow-y: auto;
-    height: 100%;
-    display: flex;
-    flex-direction: column;
-    gap: 16px;
-  }
-
-  .header {
-    padding: 16px 20px;
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    gap: 12px;
-    flex-wrap: wrap;
-  }
-
-  h1 {
-    margin: 0;
-    font-size: 20px;
-    font-weight: 600;
-  }
-
-  .path {
-    margin-top: 2px;
-  }
-
-  .total {
-    font-size: 20px;
-    font-weight: 600;
-  }
-
   .section {
     display: flex;
     flex-direction: column;
-    gap: 8px;
-  }
-
-  .section-title {
-    margin: 0;
-    font-size: 12px;
-    font-weight: 600;
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
-    color: var(--muted);
-  }
-
-  .empty {
-    padding: 28px;
-    text-align: center;
+    gap: var(--space-2);
   }
 
   .list {
@@ -160,8 +140,8 @@
   .row {
     display: flex;
     align-items: flex-start;
-    gap: 12px;
-    padding: 12px 16px;
+    gap: var(--space-3);
+    padding: var(--space-3) var(--space-4);
     border-bottom: 1px solid var(--line-subtle);
     cursor: pointer;
     transition: background-color 100ms ease;
@@ -190,13 +170,13 @@
     min-width: 0;
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    gap: var(--space-1);
   }
 
   .row-top {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: var(--space-2);
     flex-wrap: wrap;
   }
 
@@ -205,7 +185,7 @@
   }
 
   .name {
-    font-size: 13px;
+    font-size: var(--text-base);
     font-weight: 600;
   }
 
@@ -214,16 +194,16 @@
   }
 
   .note {
-    font-size: 13px;
+    font-size: var(--text-base);
   }
 
   .meta {
-    font-size: 11px;
+    font-size: var(--text-xs);
     word-break: break-all;
   }
 
   .busy-note {
-    font-size: 12px;
+    font-size: var(--text-sm);
     color: var(--danger);
   }
 </style>

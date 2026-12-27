@@ -1,0 +1,13 @@
+flowchart TD
+  UI["Svelte 5 UI (app/src)"] -->|Tauri IPC| Host["Tauri 2 Host (app/src-tauri)"]
+  CLI["ocm CLI (crates/cli)"] --> Core["ocm-core Engine (crates/core)"]
+  Host --> Core
+  Host --> Watcher["notify Watcher (1.8s per-project debounce)"]
+  Host --> Scheduler["Auto-clean Scheduler (15m, off by default)"]
+  Host --> Tray["System Tray & Frameless TitleBar"]
+  Watcher --> Core
+  Scheduler --> Core
+  Core --> DB["SQLite (rusqlite)"]
+  Core --> FS["Filesystem & Cargo Homes"]
+  Core --> Sys["sysinfo (Processes & Disks)"]
+  Core --> Rustup["rustup CLI (read-only)"]

@@ -32,7 +32,7 @@
             type="button"
             class={['seg', hoveredKey !== null && hoveredKey !== seg.key && 'dimmed']}
             style="width: {Math.max(seg.pct, 0.8)}%; background: {seg.color};"
-            title="{seg.label}: {formatBytes(seg.bytes)} ({seg.pct.toFixed(1)}%)"
+            data-tooltip="{seg.label}: {formatBytes(seg.bytes)} ({seg.pct.toFixed(1)}%)"
             aria-label="{seg.label}: {formatBytes(seg.bytes)}"
             onmouseenter={() => (hoveredKey = seg.key)}
             onmouseleave={() => (hoveredKey = null)}
@@ -64,14 +64,14 @@
   .strip-wrap {
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: var(--space-2);
   }
 
   .strip {
     display: flex;
     width: 100%;
     height: 14px;
-    border-radius: 999px;
+    border-radius: var(--radius-pill);
     overflow: hidden;
     background: var(--line-subtle);
     border: 1px solid var(--line);
@@ -82,7 +82,7 @@
   .strip-empty {
     width: 100%;
     height: 100%;
-    border-radius: 999px;
+    border-radius: var(--radius-pill);
     background: var(--line-subtle);
   }
 
@@ -91,7 +91,7 @@
     border: 0;
     padding: 0;
     cursor: default;
-    border-radius: 999px;
+    border-radius: var(--radius-pill);
     transition: opacity 140ms ease, filter 140ms ease;
   }
 
@@ -106,17 +106,17 @@
   .legend {
     display: flex;
     flex-wrap: wrap;
-    gap: 16px;
+    gap: var(--space-2) var(--space-4);
   }
 
   .legend-item {
     display: inline-flex;
     align-items: center;
     gap: 7px;
-    font-size: 12.5px;
+    font-size: var(--text-sm);
     color: var(--muted);
-    padding: 3px 8px;
-    border-radius: 999px;
+    padding: 3px var(--space-2);
+    border-radius: var(--radius-pill);
     transition: color 120ms ease, background-color 120ms ease;
   }
 
@@ -128,7 +128,7 @@
   .swatch {
     width: 10px;
     height: 10px;
-    border-radius: 2px;
+    border-radius: var(--radius-xs);
     flex-shrink: 0;
   }
 

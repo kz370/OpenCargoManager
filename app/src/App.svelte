@@ -3,41 +3,89 @@
   import type { UnlistenFn } from '@tauri-apps/api/event';
   import type {
     AppSettings,
+    AutoCleanConfig,
     CleanEntryResult,
     CleanPlan,
     CleanupHistoryRecord,
     CleanupSummary,
     DeleteMode,
     DiskUsageBreakdown,
+    EditorEntry,
     Exclusion,
     Item,
     NavTab,
     ProjectRecord,
+    ProjectSettings,
     ScanProgressEvent,
     ScanRoot,
     ToolchainInfo,
   } from './lib/types';
   import { api } from './lib/api';
-  import { formatBytes } from './lib/format';
+  import { formatBytes, formatRelativeTime, formatScanPhase, truncatePathMiddle } from './lib/format';
   import Sidebar from './lib/components/Sidebar.svelte';
   import OverviewView from './lib/components/OverviewView.svelte';
   import ProjectsView from './lib/components/ProjectsView.svelte';
   import DetailPanel from './lib/components/DetailPanel.svelte';
   import CacheView from './lib/components/CacheView.svelte';
+  import RulesView from './lib/components/RulesView.svelte';
   import ToolsView from './lib/components/ToolsView.svelte';
   import HistoryView from './lib/components/HistoryView.svelte';
   import SettingsView from './lib/components/SettingsView.svelte';
   import FirstRun from './lib/components/FirstRun.svelte';
   import PreviewDialog from './lib/components/PreviewDialog.svelte';
   import RescueDialog from './lib/components/RescueDialog.svelte';
+  import DebugProfileDialog from './lib/components/DebugProfileDialog.svelte';
   import TitleBar from './lib/components/TitleBar.svelte';
+  import TooltipHost from './lib/components/TooltipHost.svelte';
   import Icon from './lib/components/Icon.svelte';
 
   let loading = $state(true);
   let fatalError = $state<string | null>(null);
   let banner = $state<{ tone: 'info' | 'error'; text: string } | null>(null);
+  let bannerTimer: ReturnType<typeof setTimeout> | null = null;
 
-  let activeTab = $state<NavTab>('overview');
+  function setBanner(next: { tone: 'info' | 'error'; text: string } | null) {
+    if (bannerTimer) {
+      clearTimeout(bannerTimer);
+      bannerTimer = null;
+    }
+    banner = next;
+    if (next && next.tone === 'info') {
+      bannerTimer = setTimeout(() => {
+        banner = null;
+        bannerTimer = null;
+      }, 6000);
+    }
+  }
+
+  // Preserved Projects view UI state across tab switches
+  let projectsQuery = $state('');
+  let projectsSafetyFilter = $state<'all' | 'safe' | 'slowRebuild' | 'needsInternet' | 'keep'>('all');
+  let projectsTypeFilter = $state<'all' | 'tauri' | 'workspace' | 'orphan'>('all');
+  let projectsHideInUse = $state(false);
+  let projectsHideClean = $state(false);
+  let projectsSortBy = $state<'size' | 'name' | 'modified' | 'safety'>('size');
+  let projectsSortDesc = $state(true);
+  let projectsScrollTop = $state(0);
+
+  const validTabs: NavTab[] = ['overview', 'projects', 'cache', 'rules', 'tools', 'history', 'settings'];
+  function loadSavedTab(): NavTab {
+    try {
+      const saved = localStorage.getItem('ocm-active-tab') as NavTab | null;
+      if (saved && validTabs.includes(saved)) return saved;
+    } catch {
+      // Ignore storage errors
+    }
+    return 'overview';
+  }
+  let activeTab = $state<NavTab>(loadSavedTab());
+  $effect(() => {
+    try {
+      localStorage.setItem('ocm-active-tab', activeTab);
+    } catch {
+      // Ignore storage errors
+    }
+  });
   let windowWidth = $state(typeof window !== 'undefined' ? window.innerWidth : 1160);
   const compact = $derived(windowWidth < 1000);
 
@@ -47,9 +95,26 @@
     firstRunComplete: false,
     closeToTray: true,
     autoWatch: true,
+    startWithWindows: false,
+    startMinimized: false,
+    dataDir: '',
+    rescueMode: 'base',
+    rescueBaseDir: '',
+    autoClean: {
+      enabled: false,
+      staleDays: 30,
+      minFreeGb: 20,
+      includeRelease: false,
+      idleMinutes: 30,
+      sizeLimitEnabled: false,
+      sizeLimitDefaultGb: 10,
+    },
     cargoHome: '',
     rustupHome: '',
   });
+  let lastScanAt = $state<number | null>(null);
+  let projectSettingsList = $state<ProjectSettings[]>([]);
+  let editors = $state<EditorEntry[]>([]);
   let roots = $state<ScanRoot[]>([]);
   let exclusions = $state<Exclusion[]>([]);
   let projects = $state<ProjectRecord[]>([]);
@@ -76,12 +141,26 @@
   let cleanEntries = $state<CleanEntryResult[]>([]);
   let cleanSummary = $state<CleanupSummary | null>(null);
   let rescueProject = $state<ProjectRecord | null>(null);
+  let debugProfileTarget = $state<{ projectId: number | null; title: string } | null>(null);
 
   let searchInputEl = $state<HTMLInputElement | null>(null);
 
   const activeProject = $derived(
     projects.find((p) => p.id === activeProjectId) ?? null
   );
+
+  function normKey(path: string): string {
+    return path.replace(/\//g, '\\').replace(/\\+$/, '').toLowerCase();
+  }
+
+  const activeProjectSettings = $derived.by(() => {
+    if (!activeProject) return null;
+    const kr = normKey(activeProject.rootPath);
+    const kt = normKey(activeProject.targetPath);
+    return (
+      projectSettingsList.find((s) => normKey(s.path) === kr || normKey(s.path) === kt) ?? null
+    );
+  });
 
   const allItemsById = $derived.by(() => {
     const map = new Map<number, Item>();
@@ -117,8 +196,42 @@
 
   let unlisteners: UnlistenFn[] = [];
   let mediaQuery: MediaQueryList | null = null;
+  let refreshTimer: ReturnType<typeof setTimeout> | null = null;
+  let pendingScanItems: ProjectRecord[] = [];
+  let scanFlushFrame: number | null = null;
+
+  function scheduleRefreshData(delayMs = 500) {
+    if (refreshTimer) clearTimeout(refreshTimer);
+    refreshTimer = setTimeout(() => {
+      refreshTimer = null;
+      void refreshData();
+    }, delayMs);
+  }
+
+  function flushPendingScanItems() {
+    scanFlushFrame = null;
+    if (pendingScanItems.length === 0) return;
+    const batch = pendingScanItems;
+    pendingScanItems = [];
+    const copy = [...projects];
+    for (const proj of batch) {
+      const idx = copy.findIndex(
+        (p) =>
+          (proj.id > 0 && p.id === proj.id) ||
+          p.targetPath.toLowerCase() === proj.targetPath.toLowerCase()
+      );
+      if (idx >= 0) copy[idx] = proj;
+      else copy.push(proj);
+    }
+    projects = copy;
+  }
 
   function applyTheme(theme: string) {
+    try {
+      localStorage.setItem('ocm-theme', theme);
+    } catch {
+      // Ignore storage errors
+    }
     let resolved = theme;
     if (theme === 'system') {
       resolved = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
@@ -127,7 +240,7 @@
   }
 
   async function refreshData() {
-    const [p, c, h, b] = await Promise.all([
+    const [p, c, h, b, ps, ls] = await Promise.all([
       api.listProjects({
         sortBy: 'size',
         sortDesc: true,
@@ -138,10 +251,15 @@
       api.listCacheItems(),
       api.listCleanupHistory(),
       api.getBreakdown(false),
+      api.listProjectSettings(),
+      api.getLastScanAt(),
     ]);
+    // Update projects and cache in place preserving stable selection IDs and open panel.
     projects = p;
     cacheItems = c;
     history = h;
+    projectSettingsList = ps;
+    lastScanAt = ls;
     const tcBytes = toolchains.reduce((sum, t) => sum + (t.bytes ?? 0), 0);
     breakdown = {
       ...b,
@@ -174,10 +292,20 @@
       setTimeout(() => searchInputEl?.focus(), 0);
     }
     if (e.key === 'Escape') {
-      if (rescueProject) rescueProject = null;
+      if (debugProfileTarget) debugProfileTarget = null;
+      else if (rescueProject) rescueProject = null;
       else if (activePlan && !cleanRunning) closePlanDialog();
       else if (compact && detailOpen && activeProject) detailOpen = false;
     }
+  }
+
+  function handleContextMenu(e: MouseEvent) {
+    // Remove default WebView right-click menu globally (keep native copy/paste inside text inputs).
+    const target = e.target as HTMLElement | null;
+    if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) {
+      return;
+    }
+    e.preventDefault();
   }
 
   function handleResize() {
@@ -185,8 +313,17 @@
   }
 
   onMount(async () => {
+    try {
+      const cachedTheme = localStorage.getItem('ocm-theme');
+      if (cachedTheme === 'light' || cachedTheme === 'dark' || cachedTheme === 'system') {
+        applyTheme(cachedTheme);
+      }
+    } catch {
+      // Ignore storage errors
+    }
     window.addEventListener('resize', handleResize);
     window.addEventListener('keydown', handleKeydown);
+    window.addEventListener('contextmenu', handleContextMenu);
     mediaQuery = window.matchMedia('(prefers-color-scheme: dark)');
     mediaQuery.addEventListener('change', () => {
       if (settings.theme === 'system') applyTheme('system');
@@ -198,25 +335,33 @@
           scanProgress = ev;
         }),
         api.onScanItem((proj) => {
-          // Stream live rows while scanning
-          const idx = projects.findIndex((p) => p.targetPath === proj.targetPath);
-          if (idx >= 0) {
-            projects[idx] = proj;
-          } else {
-            projects = [...projects, proj];
+          // Batch incoming rows into one animation frame so large scans stay buttery smooth.
+          pendingScanItems.push(proj);
+          if (scanFlushFrame === null) {
+            scanFlushFrame = requestAnimationFrame(flushPendingScanItems);
           }
         }),
         api.onScanDone(async (ev) => {
           scanning = false;
           scanProgress = null;
-          selectedItemIds = new Set();
+          flushPendingScanItems();
+          // Preserve selectedItemIds, sort, filter, scroll position, and open detail panel!
           await refreshData();
+          // Drop only IDs that genuinely no longer exist after a completed scan.
+          if (!ev.cancelled) {
+            const validIds = new Set<number>();
+            for (const p of projects) for (const it of p.items) validIds.add(it.id);
+            for (const it of cacheItems) validIds.add(it.id);
+            const nextSel = new Set<number>();
+            for (const id of selectedItemIds) if (validIds.has(id)) nextSel.add(id);
+            selectedItemIds = nextSel;
+          }
           if (ev.cancelled) {
-            banner = { tone: 'info', text: 'Scan cancelled.' };
+            setBanner({ tone: 'info', text: 'Scan cancelled — existing rows kept.' });
           } else if (ev.warnings.length > 0) {
-            banner = { tone: 'info', text: ev.warnings[0] };
+            setBanner({ tone: 'info', text: ev.warnings[0] });
           } else {
-            banner = null;
+            setBanner(null);
           }
         }),
         api.onCleanItem((entry) => {
@@ -228,19 +373,33 @@
           selectedItemIds = new Set();
           await refreshData();
         }),
-        api.onWatchUpdated(async () => {
+        api.onWatchUpdated(() => {
+          scheduleRefreshData(600);
+        }),
+        api.onCacheUpdated(async () => {
+          cacheItems = await api.listCacheItems();
+        }),
+        api.onAutoDone(async (res) => {
           await refreshData();
+          if (res.summary) {
+            setBanner({
+              tone: 'info',
+              text: `Auto clean ran: ${res.summary.deletedCount} item(s), ${formatBytes(res.summary.freedBytes)} freed.`,
+            });
+          }
         }),
       ]);
 
-      const [s, r, ex] = await Promise.all([
+      const [s, r, ex, ed] = await Promise.all([
         api.getSettings(),
         api.listScanRoots(),
         api.listExclusions(),
+        api.listEditors(),
       ]);
       settings = s;
       roots = r;
       exclusions = ex;
+      editors = ed;
       applyTheme(s.theme);
       await refreshData();
       void loadToolchainsAsync();
@@ -254,27 +413,30 @@
   onDestroy(() => {
     window.removeEventListener('resize', handleResize);
     window.removeEventListener('keydown', handleKeydown);
+    window.removeEventListener('contextmenu', handleContextMenu);
+    if (refreshTimer) clearTimeout(refreshTimer);
+    if (bannerTimer) clearTimeout(bannerTimer);
+    if (scanFlushFrame !== null) cancelAnimationFrame(scanFlushFrame);
     for (const u of unlisteners) u();
   });
 
-  async function startScan() {
+  async function startScan(full = false) {
     if (scanning) return;
-    banner = null;
+    setBanner(null);
     scanning = true;
-    projects = [];
-    selectedItemIds = new Set();
+    // Keep existing projects, selection, sort, filter, scroll, and open detail panel!
     scanProgress = {
-      phase: 'starting',
+      phase: full ? 'full rescan' : 'refreshing',
       scannedDirs: 0,
-      foundProjects: 0,
+      foundProjects: projects.length,
       currentPath: '',
     };
     try {
-      await api.startScan();
+      await api.startScan(undefined, full);
     } catch (err) {
       scanning = false;
       scanProgress = null;
-      banner = { tone: 'error', text: String(err) };
+      setBanner({ tone: 'error', text: String(err) });
     }
   }
 
@@ -300,13 +462,13 @@
       await addRoot(picked);
       await scanSingleRoot(picked);
     } catch (err) {
-      banner = { tone: 'error', text: String(err) };
+      setBanner({ tone: 'error', text: String(err) });
     }
   }
 
   async function scanSingleRoot(path: string) {
     if (scanning) return;
-    banner = null;
+    setBanner(null);
     scanning = true;
     scanProgress = {
       phase: 'adding',
@@ -319,7 +481,7 @@
     } catch (err) {
       scanning = false;
       scanProgress = null;
-      banner = { tone: 'error', text: String(err) };
+      setBanner({ tone: 'error', text: String(err) });
     }
   }
 
@@ -365,6 +527,129 @@
     settings = { ...settings, autoWatch: enabled };
   }
 
+  async function changeStartWithWindows(enabled: boolean) {
+    try {
+      await api.setStartWithWindows(enabled);
+      settings = { ...settings, startWithWindows: enabled };
+    } catch (err) {
+      setBanner({ tone: 'error', text: String(err) });
+    }
+  }
+
+  async function changeStartMinimized(enabled: boolean) {
+    try {
+      await api.setStartMinimized(enabled);
+      settings = { ...settings, startMinimized: enabled };
+    } catch (err) {
+      setBanner({ tone: 'error', text: String(err) });
+    }
+  }
+
+  async function saveDataDir(path: string) {
+    try {
+      settings = await api.setDataDir(path);
+    } catch (err) {
+      setBanner({ tone: 'error', text: String(err) });
+    }
+  }
+
+  async function saveRescueSettings(mode: 'base' | 'inProject', baseDir: string) {
+    try {
+      settings = await api.setRescueSettings(mode, baseDir);
+    } catch (err) {
+      setBanner({ tone: 'error', text: String(err) });
+    }
+  }
+
+  async function saveAutoCleanConfig(config: AutoCleanConfig) {
+    await api.setAutoCleanConfig(config);
+    settings = { ...settings, autoClean: config };
+  }
+
+  async function saveProjectSettings(next: ProjectSettings) {
+    const saved = await api.setProjectSettings(next);
+    const key = normKey(saved.path);
+    const idx = projectSettingsList.findIndex((s) => normKey(s.path) === key);
+    if (idx >= 0) {
+      const copy = [...projectSettingsList];
+      copy[idx] = saved;
+      projectSettingsList = copy;
+    } else {
+      projectSettingsList = [...projectSettingsList, saved];
+    }
+  }
+
+  async function refreshSingleProject(path: string) {
+    try {
+      const updated = await api.refreshProject(path);
+      if (updated) {
+        pendingScanItems.push(updated);
+        flushPendingScanItems();
+        scheduleRefreshData(250);
+      }
+    } catch (err) {
+      setBanner({ tone: 'error', text: String(err) });
+    }
+  }
+
+  async function saveEditorsList(next: EditorEntry[]) {
+    try {
+      editors = await api.saveEditors(next);
+    } catch (err) {
+      setBanner({ tone: 'error', text: String(err) });
+    }
+  }
+
+  async function redetectEditors() {
+    try {
+      editors = await api.listEditors();
+    } catch (err) {
+      setBanner({ tone: 'error', text: String(err) });
+    }
+  }
+
+  async function openFolderPath(path: string) {
+    try {
+      await api.openFolder(path);
+    } catch (err) {
+      setBanner({ tone: 'error', text: String(err) });
+    }
+  }
+
+  async function openTerminalPath(path: string) {
+    try {
+      await api.openInTerminal(path);
+    } catch (err) {
+      setBanner({ tone: 'error', text: String(err) });
+    }
+  }
+
+  async function runProjectCommand(
+    path: string,
+    commandId: Parameters<typeof api.runProjectCommand>[1]
+  ) {
+    try {
+      const cmd = await api.runProjectCommand(path, commandId);
+      setBanner({ tone: 'info', text: `Launched "${cmd}" in terminal.` });
+    } catch (err) {
+      setBanner({ tone: 'error', text: String(err) });
+    }
+  }
+
+  async function openEditorPath(editorId: string, path: string) {
+    try {
+      await api.openInEditor(editorId, path);
+    } catch (err) {
+      setBanner({ tone: 'error', text: String(err) });
+    }
+  }
+
+  function previewSpecificItems(ids: number[]) {
+    if (ids.length === 0) return;
+    selectedItemIds = new Set(ids);
+    void openPreview();
+  }
+
   async function quitApp() {
     await api.quitApp();
   }
@@ -403,7 +688,7 @@
       if (i.safety === 'safe' && !i.inUse) next.add(i.id);
     }
     if (next.size === 0) {
-      banner = { tone: 'info', text: 'No Safe items available to clean.' };
+      setBanner({ tone: 'info', text: 'No Safe items available to clean.' });
       return;
     }
     selectedItemIds = next;
@@ -412,7 +697,7 @@
 
   async function openPreview() {
     if (selectedItemIds.size === 0) return;
-    banner = null;
+    setBanner(null);
     try {
       const plan = await api.buildPlan([...selectedItemIds]);
       cleanEntries = [];
@@ -420,7 +705,7 @@
       cleanRunning = false;
       activePlan = plan;
     } catch (err) {
-      banner = { tone: 'error', text: String(err) };
+      setBanner({ tone: 'error', text: String(err) });
     }
   }
 
@@ -432,7 +717,7 @@
       await api.runPlan(planId);
     } catch (err) {
       cleanRunning = false;
-      banner = { tone: 'error', text: String(err) };
+      setBanner({ tone: 'error', text: String(err) });
     }
   }
 
@@ -454,7 +739,36 @@
   <TitleBar />
   <div class="window-body">
 {#if loading}
-  <div class="center-screen muted">Loading OpenCargoManager…</div>
+  <div class="shell skeleton-shell" role="status" aria-label="Loading OpenCargoManager">
+    <aside class="sk-sidebar glass-chrome">
+      <div class="skeleton sk-nav"></div>
+      <div class="skeleton sk-nav"></div>
+      <div class="skeleton sk-nav"></div>
+      <div class="skeleton sk-nav"></div>
+      <div class="skeleton sk-nav"></div>
+    </aside>
+    <div class="main-col">
+      <div class="topbar glass-chrome">
+        <div class="skeleton sk-line" style="width: 220px;"></div>
+        <div class="topbar-right">
+          <div class="skeleton sk-btn"></div>
+          <div class="skeleton sk-btn"></div>
+        </div>
+      </div>
+      <div class="page-scroll">
+        <div class="page-stack">
+          <div class="card sk-hero">
+            <div class="skeleton sk-title"></div>
+            <div class="skeleton sk-bar"></div>
+          </div>
+          <div class="sk-grid">
+            <div class="card sk-card"></div>
+            <div class="card sk-card"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
 {:else if fatalError}
   <div class="center-screen">
     <div class="card err-card">
@@ -475,6 +789,8 @@
       active={activeTab}
       {compact}
       projectCount={projects.length}
+      theme={settings.theme}
+      onCycleTheme={(next) => void changeTheme(next)}
       onSelect={(tab) => (activeTab = tab)}
     />
 
@@ -482,34 +798,60 @@
       <header class="topbar glass-chrome">
         <div class="topbar-left">
           {#if scanning && scanProgress}
-            <span class="scan-status">
+            <span class="scan-status" data-tooltip={scanProgress.currentPath || undefined}>
               <span class="pulse" aria-hidden="true"></span>
-              Scanning ({scanProgress.phase}): {scanProgress.scannedDirs} dirs, {scanProgress.foundProjects} projects
+              <span class="scan-text">
+                {formatScanPhase(scanProgress.phase)} · {scanProgress.foundProjects} projects
+                {#if scanProgress.currentPath}
+                  <span class="scan-path mono muted">{truncatePathMiddle(scanProgress.currentPath, windowWidth < 860 ? 26 : 42)}</span>
+                {/if}
+              </span>
             </span>
           {:else if banner}
-            <span class="banner banner-{banner.tone}">{banner.text}</span>
+            <div class={['banner', `banner-${banner.tone}`]} role={banner.tone === 'error' ? 'alert' : 'status'}>
+              <span class="banner-text" data-tooltip={banner.text}>{banner.text}</span>
+              <button
+                type="button"
+                class="banner-close"
+                aria-label="Dismiss message"
+                onclick={() => setBanner(null)}
+              >
+                <Icon name="x" size={12} />
+              </button>
+            </div>
           {:else}
             <span class="muted top-total num">
               {formatBytes(breakdown.totalBytes)} used by Rust
+              {#if lastScanAt}
+                <span class="last-scan">· Last scanned {formatRelativeTime(lastScanAt)}</span>
+              {/if}
             </span>
           {/if}
         </div>
         <div class="topbar-right">
-          <button type="button" class="btn btn-sm" onclick={addRootAndScan} disabled={scanning}>
-            <Icon name="folderPlus" size={14} />
-            <span>Add folder</span>
-          </button>
-          {#if scanning}
-            <button type="button" class="btn btn-sm" onclick={cancelScan}>
-              <Icon name="stop" size={13} />
-              <span>Cancel</span>
-            </button>
-          {:else}
-            <button type="button" class="btn btn-sm" onclick={startScan}>
-              <Icon name="scan" size={14} />
-              <span>Scan</span>
-            </button>
-          {/if}
+          <div class="btn-group">
+            <span class="tt-wrap" data-tooltip={scanning ? 'Wait for the current scan to finish before adding a folder.' : 'Add folder to scan'}>
+              <button type="button" class="btn btn-sm" onclick={addRootAndScan} disabled={scanning}>
+                <Icon name="folderPlus" size={14} />
+                <span class="btn-label-hide-xs">Add folder</span>
+              </button>
+            </span>
+            {#if scanning}
+              <button type="button" class="btn btn-sm" onclick={cancelScan}>
+                <Icon name="stop" size={13} />
+                <span>Cancel</span>
+              </button>
+            {:else}
+              <button type="button" class="btn btn-sm" onclick={() => startScan(false)} data-tooltip="Incremental refresh (skips unchanged targets)">
+                <Icon name="scan" size={14} />
+                <span>Scan</span>
+              </button>
+              <button type="button" class="btn btn-ghost btn-sm" onclick={() => startScan(true)} data-tooltip="Re-measure every project from disk">
+                <Icon name="refreshAll" size={14} />
+                <span class="btn-label-hide-sm">Full rescan</span>
+              </button>
+            {/if}
+          </div>
         </div>
       </header>
 
@@ -518,9 +860,7 @@
           <OverviewView
             {breakdown}
             {projects}
-            {scanning}
-            onScan={startScan}
-            onCancelScan={cancelScan}
+            {cacheItems}
             onAddFolder={addRootAndScan}
             onFreeSpace={selectSafeItemsAndPreview}
             onOpenProject={openProject}
@@ -530,24 +870,50 @@
           <div class="projects-layout">
             <ProjectsView
               {projects}
+              {projectSettingsList}
+              {editors}
               {selectedItemIds}
               {activeProjectId}
               {scanning}
+              bind:query={projectsQuery}
+              bind:safetyFilter={projectsSafetyFilter}
+              bind:typeFilter={projectsTypeFilter}
+              bind:hideInUse={projectsHideInUse}
+              bind:hideClean={projectsHideClean}
+              bind:sortBy={projectsSortBy}
+              bind:sortDesc={projectsSortDesc}
+              bind:scrollTop={projectsScrollTop}
               bind:searchInputEl
               onSelectProject={(p) => {
                 activeProjectId = p.id;
                 detailOpen = true;
               }}
               onToggleProject={toggleProject}
+              onSaveProjectSettings={saveProjectSettings}
+              onRefreshProject={refreshSingleProject}
+              onOpenFolder={openFolderPath}
+              onOpenTerminal={openTerminalPath}
+              onRunCommand={runProjectCommand}
+              onOpenEditor={openEditorPath}
+              onQuickCleanIncremental={previewSpecificItems}
+              onRescue={(p) => (rescueProject = p)}
+              onManageEditors={() => (activeTab = 'settings')}
             />
-            {#if (!compact && detailOpen) || (compact && detailOpen && activeProject)}
+            {#if detailOpen && activeProject}
               <DetailPanel
                 project={activeProject}
+                projectSettings={activeProjectSettings}
                 {selectedItemIds}
                 drawer={compact}
                 onToggleItem={toggleItem}
+                onSaveProjectSettings={saveProjectSettings}
                 onRescue={(p) => (rescueProject = p)}
-                onClose={() => (detailOpen = false)}
+                onOpenDebugProfile={(p) =>
+                  (debugProfileTarget = { projectId: p.id, title: `${p.name} (workspace root Cargo.toml)` })}
+                onClose={() => {
+                  detailOpen = false;
+                  activeProjectId = null;
+                }}
               />
             {/if}
           </div>
@@ -558,6 +924,12 @@
             {selectedItemIds}
             onToggleItem={toggleItem}
           />
+        {:else if activeTab === 'rules'}
+          <RulesView
+            config={settings.autoClean}
+            onSaveConfig={saveAutoCleanConfig}
+            onPreviewItemIds={previewSpecificItems}
+          />
         {:else if activeTab === 'tools'}
           <ToolsView {toolchains} rustupHome={settings.rustupHome} />
         {:else if activeTab === 'history'}
@@ -567,16 +939,29 @@
             {settings}
             {roots}
             {exclusions}
+            {editors}
             onAddRoot={addRoot}
             onRemoveRoot={removeRoot}
             onToggleRoot={toggleRoot}
             onScanRoot={scanSingleRoot}
             onAddExclusion={addExclusion}
             onRemoveExclusion={removeExclusion}
+            onSaveEditors={saveEditorsList}
+            onRedetectEditors={redetectEditors}
             onChangeTheme={changeTheme}
             onChangeDeleteMode={changeDeleteMode}
             onChangeCloseToTray={changeCloseToTray}
             onChangeAutoWatch={changeAutoWatch}
+            onChangeStartWithWindows={changeStartWithWindows}
+            onChangeStartMinimized={changeStartMinimized}
+            onSaveDataDir={saveDataDir}
+            onSaveRescueSettings={saveRescueSettings}
+            onOpenGlobalDebugProfile={() =>
+              (debugProfileTarget = {
+                projectId: null,
+                title: 'All projects (CARGO_HOME/config.toml)',
+              })}
+            onOpenFolder={openFolderPath}
             onQuitApp={quitApp}
           />
         {/if}
@@ -588,7 +973,7 @@
             <strong>{selectedStats.count} selected</strong>,
             <span class="num">{formatBytes(selectedStats.bytes)}</span>
           </div>
-          <div class="sel-actions">
+          <div class="sel-actions btn-group">
             <button type="button" class="btn btn-ghost btn-sm" onclick={() => (selectedItemIds = new Set())}>
               <Icon name="x" size={14} />
               <span>Clear</span>
@@ -606,9 +991,12 @@
   {#if activePlan}
     <PreviewDialog
       plan={activePlan}
+      {projects}
+      cargoHome={settings.cargoHome}
       running={cleanRunning}
       progressEntries={cleanEntries}
       summary={cleanSummary}
+      onRescueProject={(proj) => (rescueProject = proj)}
       onConfirm={confirmPlan}
       onClose={closePlanDialog}
     />
@@ -617,8 +1005,18 @@
   {#if rescueProject}
     <RescueDialog project={rescueProject} onClose={() => (rescueProject = null)} />
   {/if}
+
+  {#if debugProfileTarget}
+    <DebugProfileDialog
+      projectId={debugProfileTarget.projectId}
+      title={debugProfileTarget.title}
+      onPreviewCleanup={previewSpecificItems}
+      onClose={() => (debugProfileTarget = null)}
+    />
+  {/if}
 {/if}
   </div>
+  <TooltipHost />
 </div>
 
 <style>
@@ -673,63 +1071,112 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 12px;
-    padding: 0 20px;
+    gap: var(--space-3);
+    padding: 0 var(--space-5);
     border-bottom: 1px solid var(--glass-border);
   }
 
   .topbar-right {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: var(--space-2);
+    flex-shrink: 0;
   }
 
   .topbar-left {
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: var(--space-2);
     min-width: 0;
+    flex: 1;
     overflow: hidden;
   }
 
   .top-total {
-    font-size: 13px;
+    font-size: var(--text-base);
     font-weight: 500;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .last-scan {
+    font-weight: 400;
   }
 
   .scan-status {
     display: inline-flex;
     align-items: center;
-    gap: 8px;
-    font-size: 13px;
+    gap: var(--space-2);
+    font-size: var(--text-base);
     font-weight: 500;
     color: var(--accent);
-    white-space: nowrap;
+    min-width: 0;
+    overflow: hidden;
+  }
+
+  .scan-text {
     overflow: hidden;
     text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .scan-path {
+    margin-left: var(--space-1);
+    font-size: var(--text-sm);
+    font-weight: 400;
   }
 
   .pulse {
     width: 8px;
     height: 8px;
-    border-radius: 50%;
+    border-radius: var(--radius-pill);
     background: var(--accent);
     box-shadow: 0 0 0 3px var(--accent-soft);
     flex-shrink: 0;
   }
 
   .banner {
-    font-size: 12.5px;
-    padding: 4px 10px;
-    border-radius: 999px;
-    white-space: nowrap;
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    max-width: 100%;
+    font-size: var(--text-sm);
+    padding: var(--space-1) var(--space-1) var(--space-1) var(--space-3);
+    border-radius: var(--radius-pill);
+    min-width: 0;
+  }
+
+  .banner-text {
     overflow: hidden;
     text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .banner-close {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    height: 22px;
+    flex-shrink: 0;
+    border: 0;
+    border-radius: var(--radius-pill);
+    background: transparent;
+    color: inherit;
+    cursor: pointer;
+    opacity: 0.78;
+    transition: opacity 120ms ease, background-color 120ms ease;
+  }
+
+  .banner-close:hover {
+    opacity: 1;
+    background: color-mix(in srgb, currentColor 12%, transparent);
   }
 
   .banner-info {
     background: var(--surface-alt);
-    color: var(--muted);
+    color: var(--text);
     border: 1px solid var(--line);
   }
 
@@ -758,17 +1205,94 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 12px;
-    padding: 0 20px;
+    gap: var(--space-3);
+    padding: 0 var(--space-5);
     border-top: 1px solid var(--glass-border);
   }
 
   .sel-info {
-    font-size: 13px;
+    font-size: var(--text-base);
   }
 
   .sel-actions {
     display: flex;
-    gap: 8px;
+    gap: var(--space-2);
+  }
+
+  /* First-load skeleton */
+  .skeleton-shell {
+    pointer-events: none;
+  }
+
+  .sk-sidebar {
+    width: 192px;
+    flex-shrink: 0;
+    padding: var(--space-4) var(--space-2);
+    border-right: 1px solid var(--glass-border);
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+  }
+
+  .sk-nav {
+    height: var(--control-h);
+    width: 100%;
+  }
+
+  .sk-line {
+    height: 16px;
+  }
+
+  .sk-btn {
+    height: var(--control-h-sm);
+    width: 84px;
+  }
+
+  .sk-hero {
+    padding: var(--space-6);
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+  }
+
+  .sk-title {
+    height: 36px;
+    width: 180px;
+  }
+
+  .sk-bar {
+    height: 14px;
+    width: 100%;
+    border-radius: var(--radius-pill);
+  }
+
+  .sk-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+    gap: var(--space-4);
+  }
+
+  .sk-card {
+    height: 220px;
+  }
+
+  @media (max-width: 820px) {
+    .topbar {
+      padding: 0 var(--space-3);
+    }
+
+    .btn-label-hide-sm {
+      display: none;
+    }
+
+    .scan-path {
+      display: none;
+    }
+  }
+
+  @media (max-width: 620px) {
+    .btn-label-hide-xs {
+      display: none;
+    }
   }
 </style>

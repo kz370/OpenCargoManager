@@ -5,9 +5,10 @@ rem Usage: scripts\build-installer.bat [full|inno]  (no arg = ask).
 
 set "ROOT=%~dp0..\"
 set "APPNAME=OpenCargoManager"
-set "CARGO_BIN=open-cargo-manager"
+set "CARGO_PKG=open-cargo-manager"
+set "CARGO_BIN=ocm"
 set "CLI_PKG=ocm-cli"
-set "CLI_BIN=ocm"
+set "CLI_BIN=ocmc"
 set "UI=%ROOT%app"
 set "TARGET=%ROOT%target\release"
 set "EXE=%TARGET%\%CARGO_BIN%.exe"
@@ -21,7 +22,7 @@ set "VERSION=%VERSION:"=%"
 if not defined VERSION set "VERSION=0.1.0"
 
 set "DIST=%DISTROOT%\%VERSION%"
-set "STAGED=%DIST%\%APPNAME%.exe"
+set "STAGED=%DIST%\%CARGO_BIN%.exe"
 set "STAGED_CLI=%DIST%\%CLI_BIN%.exe"
 
 echo.
@@ -94,7 +95,7 @@ if not exist "%UI%\dist\index.html" (
 
 echo [2/4] Building release executables (%JOBS% build jobs)...
 pushd "%ROOT%"
-cargo build -p %CARGO_BIN% -p %CLI_PKG% --release --jobs %JOBS%
+cargo build -p %CARGO_PKG% -p %CLI_PKG% --release --jobs %JOBS%
 set "BUILD_ERR=%ERRORLEVEL%"
 popd
 if not "%BUILD_ERR%"=="0" (

@@ -164,12 +164,30 @@ pub fn scan_cargo_cache(
 
     // Protected files and folders inside CARGO_HOME (always Keep, never selectable)
     let protected_defs = [
-        ("bin", "Installed Cargo binaries and rustup shims. Never deletable in this app."),
-        ("config.toml", "Your Cargo configuration. Never deletable in this app."),
-        ("config", "Legacy Cargo configuration file. Never deletable in this app."),
-        ("credentials.toml", "Registry authentication tokens. Never deletable in this app."),
-        ("credentials", "Legacy registry authentication tokens. Never deletable in this app."),
-        ("env", "Shell environment script for Cargo. Never deletable in this app."),
+        (
+            "bin",
+            "Installed Cargo binaries and rustup shims. Never deletable in this app.",
+        ),
+        (
+            "config.toml",
+            "Your Cargo configuration. Never deletable in this app.",
+        ),
+        (
+            "config",
+            "Legacy Cargo configuration file. Never deletable in this app.",
+        ),
+        (
+            "credentials.toml",
+            "Registry authentication tokens. Never deletable in this app.",
+        ),
+        (
+            "credentials",
+            "Legacy registry authentication tokens. Never deletable in this app.",
+        ),
+        (
+            "env",
+            "Shell environment script for Cargo. Never deletable in this app.",
+        ),
     ];
 
     for (name, note) in protected_defs {

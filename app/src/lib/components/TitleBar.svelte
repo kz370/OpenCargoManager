@@ -47,7 +47,7 @@
       type="button"
       class="tb-btn"
       aria-label="Minimize window"
-      title="Minimize"
+      data-tooltip="Minimize"
       onclick={() => void appWindow.minimize()}
     >
       <svg viewBox="0 0 12 12" width="11" height="11" fill="none" stroke="currentColor" stroke-width="1.2">
@@ -58,7 +58,7 @@
       type="button"
       class="tb-btn"
       aria-label={maximized ? 'Restore window' : 'Maximize window'}
-      title={maximized ? 'Restore' : 'Maximize'}
+      data-tooltip={maximized ? 'Restore' : 'Maximize'}
       onclick={() => void appWindow.toggleMaximize()}
     >
       {#if maximized}
@@ -76,7 +76,7 @@
       type="button"
       class="tb-btn tb-close"
       aria-label="Close window"
-      title="Close"
+      data-tooltip="Close"
       onclick={() => void appWindow.close()}
     >
       <svg viewBox="0 0 12 12" width="11" height="11" fill="none" stroke="currentColor" stroke-width="1.25">
@@ -120,10 +120,10 @@
   }
 
   .tb-title {
-    font-size: 12.5px;
+    font-size: var(--text-sm);
     font-weight: 600;
     color: var(--text);
-    opacity: 0.82;
+    opacity: 0.86;
     letter-spacing: -0.01em;
     white-space: nowrap;
   }

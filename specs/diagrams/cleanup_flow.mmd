@@ -1,0 +1,17 @@
+sequenceDiagram
+  participant Caller as UI / CLI / Auto Scheduler
+  participant Engine as ocm-core Engine
+  participant Safety as safety.rs
+  participant Cleaner as cleaner.rs
+  participant DB as SQLite
+
+  Caller->>Engine: build_plan(itemIds) [never raw paths]
+  Engine->>Safety: validate_deletion_target + lock & exe check
+  Safety-->>Engine: canonical paths & warnings
+  Engine-->>Caller: CleanPlan preview (planId)
+  Caller->>Engine: run_plan_with_source(planId, source)
+  Engine->>Cleaner: execute per item
+  Cleaner->>Safety: re-check evidence, real path, lock, running exe
+  Cleaner->>Cleaner: permanent delete or Recycle Bin (0 B freed)
+  Cleaner->>DB: update item/project (keep 0 B project) & log cleanup entry
+  Cleaner-->>Caller: CleanupSummary (deleted, skipped, failed)
