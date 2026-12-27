@@ -41,7 +41,24 @@
   let fatalError = $state<string | null>(null);
   let banner = $state<{ tone: 'info' | 'error'; text: string } | null>(null);
 
-  let activeTab = $state<NavTab>('overview');
+  const validTabs: NavTab[] = ['overview', 'projects', 'cache', 'rules', 'tools', 'history', 'settings'];
+  function loadSavedTab(): NavTab {
+    try {
+      const saved = localStorage.getItem('ocm-active-tab') as NavTab | null;
+      if (saved && validTabs.includes(saved)) return saved;
+    } catch {
+      // Ignore storage errors
+    }
+    return 'overview';
+  }
+  let activeTab = $state<NavTab>(loadSavedTab());
+  $effect(() => {
+    try {
+      localStorage.setItem('ocm-active-tab', activeTab);
+    } catch {
+      // Ignore storage errors
+    }
+  });
   let windowWidth = $state(typeof window !== 'undefined' ? window.innerWidth : 1160);
   const compact = $derived(windowWidth < 1000);
 

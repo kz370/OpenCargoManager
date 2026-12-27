@@ -3,7 +3,6 @@
   import type { EditorEntry, Item, ProjectRecord, ProjectSettings, Safety } from '../types';
   import { formatBytes, formatRelativeTime, projectOpenRoot } from '../format';
   import SafetyBadge from './SafetyBadge.svelte';
-  import Toggle from './Toggle.svelte';
   import Icon from './Icon.svelte';
 
   type ProjectTab = 'all' | 'inUse' | 'clean' | 'hidden' | 'excluded';
@@ -49,14 +48,138 @@
 
   const visibleEditors = $derived(editors.filter((e) => !e.hidden && e.available));
 
-  let activeTab = $state<ProjectTab>('all');
+  const validProjectTabs: ProjectTab[] = ['all', 'inUse', 'clean', 'hidden', 'excluded'];
+  function loadSavedProjectTab(): ProjectTab {
+    try {
+      const saved = localStorage.getItem('ocm-projects-tab') as ProjectTab | null;
+      if (saved && validProjectTabs.includes(saved)) return saved;
+    } catch {
+      // Ignore storage errors
+    }
+    return 'all';
+  }
+  let activeTab = $state<ProjectTab>(loadSavedProjectTab());
+  $effect(() => {
+    try {
+      localStorage.setItem('ocm-projects-tab', activeTab);
+    } catch {
+      // Ignore storage errors
+    }
+  });
   let query = $state('');
   let safetyFilter = $state<'all' | Safety>('all');
   let typeFilter = $state<'all' | 'tauri' | 'workspace' | 'orphan'>('all');
   let sortBy = $state<'size' | 'name' | 'modified' | 'safety'>('size');
   let sortDesc = $state(true);
 
-  let ctxMenu = $state<{ proj: ProjectRecord; x: number; y: number } | null>(null);
+  let selectedProjectIds = $state<Set<number>>(new Set());
+  let anchorProjectId = $state<number | null>(null);
+  let ctxMenu = $state<{ proj: ProjectRecord; x: number; y: number; multi: boolean } | null>(null);
+
+  function toggleSelectAllVisible() {
+    const next = new Set(selectedProjectIds);
+    if (allVisibleSelected) {
+      for (const p of filtered) next.delete(p.id);
+    } else {
+      for (const p of filtered) next.add(p.id);
+    }
+    selectedProjectIds = next;
+  }
+
+  function toggleProjectCheck(p: ProjectRecord, e?: MouseEvent) {
+    if (e?.shiftKey && anchorProjectId !== null) {
+      selectRangeTo(p.id, true);
+      return;
+    }
+    const next = new Set(selectedProjectIds);
+    if (next.has(p.id)) next.delete(p.id);
+    else next.add(p.id);
+    selectedProjectIds = next;
+    anchorProjectId = p.id;
+  }
+
+  function selectRangeTo(targetId: number, keepExisting: boolean) {
+    const startIdx = filtered.findIndex((p) => p.id === anchorProjectId);
+    const endIdx = filtered.findIndex((p) => p.id === targetId);
+    if (startIdx < 0 || endIdx < 0) {
+      selectedProjectIds = new Set([targetId]);
+      anchorProjectId = targetId;
+      return;
+    }
+    const lo = Math.min(startIdx, endIdx);
+    const hi = Math.max(startIdx, endIdx);
+    const next = keepExisting ? new Set(selectedProjectIds) : new Set<number>();
+    for (let i = lo; i <= hi; i++) {
+      next.add(filtered[i].id);
+    }
+    selectedProjectIds = next;
+  }
+
+  function handleRowClick(e: MouseEvent, proj: ProjectRecord) {
+    if (e.shiftKey && anchorProjectId !== null) {
+      e.preventDefault();
+      selectRangeTo(proj.id, e.ctrlKey || e.metaKey);
+      onSelectProject(proj);
+      return;
+    }
+    if (e.ctrlKey || e.metaKey) {
+      e.preventDefault();
+      toggleProjectCheck(proj);
+      onSelectProject(proj);
+      return;
+    }
+    selectedProjectIds = new Set([proj.id]);
+    anchorProjectId = proj.id;
+    onSelectProject(proj);
+  }
+
+  function clearProjectSelection() {
+    selectedProjectIds = new Set();
+    anchorProjectId = null;
+  }
+
+  function patchMany(targets: ProjectRecord[], patch: Partial<ProjectSettings>) {
+    if (!onSaveProjectSettings) return;
+    for (const proj of targets) {
+      const cur = settingsFor(proj);
+      void onSaveProjectSettings({
+        path: proj.rootPath,
+        neverClean: patch.neverClean ?? cur?.neverClean ?? false,
+        hidden: patch.hidden ?? cur?.hidden ?? false,
+        excluded: patch.excluded ?? cur?.excluded ?? false,
+        sizeLimitEnabled:
+          patch.sizeLimitEnabled !== undefined
+            ? patch.sizeLimitEnabled
+            : cur?.sizeLimitEnabled ?? null,
+        sizeLimitGb:
+          patch.sizeLimitGb !== undefined ? patch.sizeLimitGb : cur?.sizeLimitGb ?? null,
+      });
+    }
+    closeMenu();
+  }
+
+  function incrementalIdsForMany(targets: ProjectRecord[]): number[] {
+    const ids: number[] = [];
+    for (const p of targets) {
+      for (const id of incrementalIdsFor(p)) ids.push(id);
+    }
+    return ids;
+  }
+
+  function selectCleanupForMany(targets: ProjectRecord[]) {
+    for (const p of targets) {
+      if (!isProjectChecked(p)) onToggleProject(p);
+    }
+    closeMenu();
+  }
+
+  function refreshMany(targets: ProjectRecord[]) {
+    if (!onRefreshProject) return;
+    for (const p of targets) {
+      void onRefreshProject(p.rootPath);
+    }
+    closeMenu();
+  }
 
   function normKey(path: string): string {
     return path.replace(/\//g, '\\').replace(/\\+$/, '').toLowerCase();
@@ -155,17 +278,22 @@
     return list;
   });
 
+  const selectedProjects = $derived(
+    filtered.filter((p) => selectedProjectIds.has(p.id))
+  );
+  const allVisibleSelected = $derived(
+    filtered.length > 0 && filtered.every((p) => selectedProjectIds.has(p.id))
+  );
+  const someVisibleSelected = $derived(
+    filtered.some((p) => selectedProjectIds.has(p.id)) && !allVisibleSelected
+  );
+
   function isProjectChecked(p: ProjectRecord): boolean {
     const deletable = p.items.filter(
       (i) => i.safety !== 'keep' && !i.inUse && i.kind !== 'incremental'
     );
     if (deletable.length === 0) return false;
     return deletable.every((i) => selectedItemIds.has(i.id));
-  }
-
-  function isProjectPartial(p: ProjectRecord): boolean {
-    if (isProjectChecked(p)) return false;
-    return p.items.some((i) => selectedItemIds.has(i.id));
   }
 
   function toggleSort(col: 'size' | 'name' | 'modified' | 'safety') {
@@ -210,12 +338,17 @@
   function openContextMenu(e: MouseEvent, proj: ProjectRecord) {
     e.preventDefault();
     e.stopPropagation();
-    const menuW = 236;
-    const menuH = 440;
+    const isMulti = selectedProjectIds.size > 1 && selectedProjectIds.has(proj.id);
+    if (!isMulti) {
+      selectedProjectIds = new Set([proj.id]);
+      anchorProjectId = proj.id;
+      onSelectProject(proj);
+    }
+    const menuW = 244;
+    const menuH = isMulti ? 330 : 440;
     const x = Math.min(e.clientX, Math.max(8, window.innerWidth - menuW - 8));
     const y = Math.min(e.clientY, Math.max(8, window.innerHeight - menuH - 8));
-    ctxMenu = { proj, x, y };
-    onSelectProject(proj);
+    ctxMenu = { proj, x, y, multi: isMulti };
   }
 
   function closeMenu() {
@@ -304,6 +437,20 @@
       <option value="workspace">Workspaces</option>
       <option value="orphan">Orphaned</option>
     </select>
+    {#if selectedProjectIds.size > 1}
+      <div class="sel-chip">
+        <span>{selectedProjectIds.size} selected</span>
+        <button
+          type="button"
+          class="sel-clear"
+          aria-label="Clear selection"
+          title="Clear selection"
+          onclick={clearProjectSelection}
+        >
+          <Icon name="x" size={12} />
+        </button>
+      </div>
+    {/if}
   </div>
 
   <div class="table-wrap" onscroll={closeMenu}>
@@ -327,7 +474,18 @@
       <table class="data-table">
         <thead>
           <tr>
-            <th class="col-check" aria-label="Select"></th>
+            <th class="col-check">
+              <input
+                type="checkbox"
+                class="proj-cb"
+                checked={allVisibleSelected}
+                indeterminate={someVisibleSelected}
+                disabled={filtered.length === 0}
+                aria-label="Select all visible projects"
+                title="Select all visible projects"
+                onchange={toggleSelectAllVisible}
+              />
+            </th>
             <th>
               <button type="button" class="sort-btn" onclick={() => toggleSort('name')}>
                 Project {sortBy === 'name' ? (sortDesc ? '↓' : '↑') : ''}
@@ -355,18 +513,22 @@
             <tr
               id="proj-row-{proj.id}"
               tabindex="0"
-              class={[activeProjectId === proj.id && 'active', proj.inUse && 'in-use']}
-              onclick={() => onSelectProject(proj)}
+              class={[
+                activeProjectId === proj.id && 'active',
+                selectedProjectIds.has(proj.id) && 'selected',
+                proj.inUse && 'in-use',
+              ]}
+              onclick={(e) => handleRowClick(e, proj)}
               oncontextmenu={(e) => openContextMenu(e, proj)}
               onkeydown={(e) => handleRowKeydown(e, idx, proj)}
             >
               <td class="col-check" onclick={(e) => e.stopPropagation()}>
-                <Toggle
-                  checked={isProjectChecked(proj)}
-                  indeterminate={isProjectPartial(proj)}
-                  disabled={proj.inUse || proj.items.every((i) => i.safety === 'keep' || i.inUse)}
-                  ariaLabel="Select {proj.name}"
-                  onchange={() => onToggleProject(proj)}
+                <input
+                  type="checkbox"
+                  class="proj-cb"
+                  checked={selectedProjectIds.has(proj.id)}
+                  aria-label="Select {proj.name}"
+                  onclick={(e) => toggleProjectCheck(proj, e)}
                 />
               </td>
               <td class="col-name">
@@ -416,6 +578,93 @@
     onkeydown={(e) => e.key === 'Escape' && closeMenu()}
     oncontextmenu={(e) => e.preventDefault()}
   >
+    {#if ctxMenu.multi}
+      <div class="ctx-header">{selectedProjects.length} projects selected</div>
+      {#if onQuickCleanIncremental && incrementalIdsForMany(selectedProjects).length > 0}
+        <button
+          type="button"
+          class="ctx-item ctx-accent"
+          role="menuitem"
+          onclick={() => {
+            onQuickCleanIncremental(incrementalIdsForMany(selectedProjects));
+            closeMenu();
+          }}
+        >
+          <Icon name="sparkle" size={14} />
+          <span>Quick clean incremental ({incrementalIdsForMany(selectedProjects).length})</span>
+        </button>
+      {/if}
+      <button
+        type="button"
+        class="ctx-item"
+        role="menuitem"
+        onclick={() => selectCleanupForMany(selectedProjects)}
+      >
+        <Icon name="check" size={14} />
+        <span>Select outputs for cleanup</span>
+      </button>
+      <div class="ctx-sep"></div>
+      <button
+        type="button"
+        class="ctx-item"
+        role="menuitem"
+        onclick={() => patchMany(selectedProjects, { neverClean: true })}
+      >
+        <Icon name="pin" size={14} />
+        <span>Pin all as never clean</span>
+      </button>
+      <button
+        type="button"
+        class="ctx-item"
+        role="menuitem"
+        onclick={() => patchMany(selectedProjects, { neverClean: false })}
+      >
+        <Icon name="pin" size={14} />
+        <span>Unpin all</span>
+      </button>
+      <button
+        type="button"
+        class="ctx-item"
+        role="menuitem"
+        onclick={() => patchMany(selectedProjects, { hidden: activeTab !== 'hidden' })}
+      >
+        <Icon name={activeTab === 'hidden' ? 'eye' : 'eyeOff'} size={14} />
+        <span>{activeTab === 'hidden' ? 'Unhide' : 'Hide'} {selectedProjects.length} projects</span>
+      </button>
+      <button
+        type="button"
+        class="ctx-item"
+        role="menuitem"
+        onclick={() => patchMany(selectedProjects, { excluded: activeTab !== 'excluded' })}
+      >
+        <Icon name="ban" size={14} />
+        <span>{activeTab === 'excluded' ? 'Restore' : 'Exclude'} {selectedProjects.length} projects</span>
+      </button>
+      <div class="ctx-sep"></div>
+      {#if onRefreshProject}
+        <button
+          type="button"
+          class="ctx-item"
+          role="menuitem"
+          onclick={() => refreshMany(selectedProjects)}
+        >
+          <Icon name="scan" size={14} />
+          <span>Refresh {selectedProjects.length} projects</span>
+        </button>
+      {/if}
+      <button
+        type="button"
+        class="ctx-item"
+        role="menuitem"
+        onclick={() => {
+          clearProjectSelection();
+          closeMenu();
+        }}
+      >
+        <Icon name="x" size={14} />
+        <span>Clear selection</span>
+      </button>
+    {:else}
     <div class="ctx-header" title={ctxMenu.proj.name}>{ctxMenu.proj.name}</div>
     <button
       type="button"
@@ -606,6 +855,7 @@
         <span>Customize editors…</span>
       </button>
     {/if}
+    {/if}
   </div>
 {/if}
 
@@ -749,8 +999,18 @@
     background: var(--surface-alt);
   }
 
-  .data-table tbody tr.active {
+  .data-table tbody tr.active,
+  .data-table tbody tr.selected {
     background: var(--accent-soft);
+  }
+
+  .data-table tbody tr.selected {
+    box-shadow: inset 2px 0 0 var(--accent);
+  }
+
+  .data-table tbody tr {
+    user-select: none;
+    -webkit-user-select: none;
   }
 
   .data-table td {
@@ -759,8 +1019,50 @@
   }
 
   .col-check {
-    width: 52px;
+    width: 42px;
     padding-right: 0 !important;
+    text-align: center;
+  }
+
+  .proj-cb {
+    width: 16px;
+    height: 16px;
+    accent-color: var(--accent);
+    cursor: pointer;
+    vertical-align: middle;
+    margin: 0;
+  }
+
+  .sel-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: var(--control-h);
+    padding: 0 8px 0 12px;
+    border-radius: var(--radius-sm);
+    background: var(--accent-soft);
+    border: 1px solid color-mix(in srgb, var(--accent) 26%, transparent);
+    color: var(--accent);
+    font-size: 12.5px;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+
+  .sel-clear {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    height: 22px;
+    border: 0;
+    border-radius: 5px;
+    background: transparent;
+    color: var(--accent);
+    cursor: pointer;
+  }
+
+  .sel-clear:hover {
+    background: color-mix(in srgb, var(--accent) 16%, transparent);
   }
 
   .col-name {
