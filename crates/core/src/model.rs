@@ -315,6 +315,86 @@ pub struct EditorEntry {
     pub available: bool,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum DebugProfilePreset {
+    Balanced,
+    Smallest,
+}
+
+impl DebugProfilePreset {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            DebugProfilePreset::Balanced => "balanced",
+            DebugProfilePreset::Smallest => "smallest",
+        }
+    }
+
+    pub fn from_db_str(s: &str) -> Self {
+        if s == "smallest" {
+            DebugProfilePreset::Smallest
+        } else {
+            DebugProfilePreset::Balanced
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProfileKeyValue {
+    pub key: String,
+    pub current: Option<String>,
+    pub next: Option<String>,
+    pub changed: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProfileKeyBackup {
+    pub key: String,
+    pub original_value: Option<String>,
+    pub applied_value: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProfileBackupRecord {
+    pub file_path: String,
+    pub is_global: bool,
+    pub preset: String,
+    pub file_existed: bool,
+    pub keys: Vec<ProfileKeyBackup>,
+    pub applied_at: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DebugProfilePreview {
+    pub file_path: String,
+    pub file_exists: bool,
+    pub is_global: bool,
+    pub action: String,
+    pub preset: Option<DebugProfilePreset>,
+    pub keys: Vec<ProfileKeyValue>,
+    pub diff: String,
+    pub has_changes: bool,
+    pub has_backup: bool,
+    pub backup_preset: Option<String>,
+    pub warnings: Vec<String>,
+    pub modified_since_apply: Vec<String>,
+    pub cleanup_item_ids: Vec<u64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DebugProfileApplyResult {
+    pub file_path: String,
+    pub is_global: bool,
+    pub action: String,
+    pub warnings: Vec<String>,
+    pub cleanup_item_ids: Vec<u64>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct McpConfig {

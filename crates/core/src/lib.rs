@@ -1,6 +1,7 @@
 pub mod cache;
 pub mod cleaner;
 pub mod db;
+pub mod debug_profile;
 pub mod discovery;
 pub mod engine;
 pub mod error;

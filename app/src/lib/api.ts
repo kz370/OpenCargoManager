@@ -9,6 +9,9 @@ import type {
   CleanPlan,
   CleanupHistoryRecord,
   CleanupSummary,
+  DebugProfileApplyResult,
+  DebugProfilePreset,
+  DebugProfilePreview,
   DeleteMode,
   DiskUsageBreakdown,
   EditorEntry,
@@ -42,6 +45,16 @@ export const api = {
   getDefaultRescueDest: (projectId: number) =>
     invoke<string>('get_default_rescue_dest', { projectId }),
   getRescueFolderInfo: () => invoke<[string, number]>('get_rescue_folder_info'),
+  previewDebugProfile: (projectId: number | null, preset: DebugProfilePreset) =>
+    invoke<DebugProfilePreview>('preview_debug_profile', { projectId, preset }),
+  applyDebugProfile: (projectId: number | null, preset: DebugProfilePreset) =>
+    invoke<DebugProfileApplyResult>('apply_debug_profile', { projectId, preset }),
+  previewRestoreDebugProfile: (projectId: number | null) =>
+    invoke<DebugProfilePreview>('preview_restore_debug_profile', { projectId }),
+  restoreDebugProfile: (projectId: number | null) =>
+    invoke<DebugProfileApplyResult>('restore_debug_profile', { projectId }),
+  hasDebugProfileBackup: (projectId: number | null) =>
+    invoke<boolean>('has_debug_profile_backup', { projectId }),
   setAutoCleanConfig: (config: AutoCleanConfig) => invoke<void>('set_auto_clean_config', { config }),
   getMcpStatus: () => invoke<McpStatus>('get_mcp_status'),
   setMcpConfig: (enabled: boolean, port: number) => invoke<McpStatus>('set_mcp_config', { enabled, port }),

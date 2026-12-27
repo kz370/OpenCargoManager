@@ -2,9 +2,10 @@ use notify::{Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 use ocm_core::mcp::McpServerHandle;
 use ocm_core::{
     AppSettings, AutoCleanConfig, AutoCleanRunResult, CleanPlan, CleanupHistoryRecord,
-    CleanupSummary, DeleteMode, DiskUsageBreakdown, EditorEntry, Engine, Exclusion, Item,
-    McpStatus, ProjectFilter, ProjectRecord, ProjectSettings, RescueResult, RuleReport,
-    ScanDoneEvent, ScanRoot, ToolchainInfo,
+    CleanupSummary, DebugProfileApplyResult, DebugProfilePreset, DebugProfilePreview, DeleteMode,
+    DiskUsageBreakdown, EditorEntry, Engine, Exclusion, Item, McpStatus, ProjectFilter,
+    ProjectRecord, ProjectSettings, RescueResult, RuleReport, ScanDoneEvent, ScanRoot,
+    ToolchainInfo,
 };
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -393,6 +394,79 @@ async fn get_rescue_folder_info(state: State<'_, AppState>) -> Result<(String, u
             .rescue_folder_info()
             .map(|(p, b)| (p.to_string_lossy().to_string(), b))
             .map_err(map_err)
+    })
+    .await
+    .map_err(map_err)?
+}
+
+#[tauri::command]
+async fn preview_debug_profile(
+    state: State<'_, AppState>,
+    project_id: Option<u64>,
+    preset: DebugProfilePreset,
+) -> Result<DebugProfilePreview, String> {
+    let engine = Arc::clone(&state.engine);
+    tauri::async_runtime::spawn_blocking(move || {
+        engine
+            .preview_debug_profile(project_id, preset)
+            .map_err(map_err)
+    })
+    .await
+    .map_err(map_err)?
+}
+
+#[tauri::command]
+async fn apply_debug_profile(
+    state: State<'_, AppState>,
+    project_id: Option<u64>,
+    preset: DebugProfilePreset,
+) -> Result<DebugProfileApplyResult, String> {
+    let engine = Arc::clone(&state.engine);
+    tauri::async_runtime::spawn_blocking(move || {
+        engine
+            .apply_debug_profile(project_id, preset)
+            .map_err(map_err)
+    })
+    .await
+    .map_err(map_err)?
+}
+
+#[tauri::command]
+async fn preview_restore_debug_profile(
+    state: State<'_, AppState>,
+    project_id: Option<u64>,
+) -> Result<DebugProfilePreview, String> {
+    let engine = Arc::clone(&state.engine);
+    tauri::async_runtime::spawn_blocking(move || {
+        engine
+            .preview_restore_debug_profile(project_id)
+            .map_err(map_err)
+    })
+    .await
+    .map_err(map_err)?
+}
+
+#[tauri::command]
+async fn restore_debug_profile(
+    state: State<'_, AppState>,
+    project_id: Option<u64>,
+) -> Result<DebugProfileApplyResult, String> {
+    let engine = Arc::clone(&state.engine);
+    tauri::async_runtime::spawn_blocking(move || {
+        engine.restore_debug_profile(project_id).map_err(map_err)
+    })
+    .await
+    .map_err(map_err)?
+}
+
+#[tauri::command]
+async fn has_debug_profile_backup(
+    state: State<'_, AppState>,
+    project_id: Option<u64>,
+) -> Result<bool, String> {
+    let engine = Arc::clone(&state.engine);
+    tauri::async_runtime::spawn_blocking(move || {
+        engine.has_debug_profile_backup(project_id).map_err(map_err)
     })
     .await
     .map_err(map_err)?
@@ -988,6 +1062,11 @@ pub fn run() {
             set_rescue_settings,
             get_default_rescue_dest,
             get_rescue_folder_info,
+            preview_debug_profile,
+            apply_debug_profile,
+            preview_restore_debug_profile,
+            restore_debug_profile,
+            has_debug_profile_backup,
             set_auto_clean_config,
             get_mcp_status,
             set_mcp_config,

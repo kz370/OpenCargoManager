@@ -8,8 +8,9 @@ use crate::discovery::{discover_targets_with_config, scan_and_size_targets};
 use crate::error::{CoreError, Result};
 use crate::model::{
     AppSettings, AutoCleanConfig, AutoCleanRunResult, CleanEntryResult, CleanPlan,
-    CleanupHistoryRecord, CleanupSummary, DeleteMode, DiskUsageBreakdown, EditorEntry, Exclusion,
-    Item, McpConfig, ProjectFilter, ProjectRecord, ProjectSettings, RescueResult, RuleReport,
+    CleanupHistoryRecord, CleanupSummary, DebugProfileApplyResult, DebugProfilePreset,
+    DebugProfilePreview, DeleteMode, DiskUsageBreakdown, EditorEntry, Exclusion, Item, McpConfig,
+    ProfileBackupRecord, ProjectFilter, ProjectRecord, ProjectSettings, RescueResult, RuleReport,
     Safety, ScanDoneEvent, ScanProgressEvent, ScanRoot, ToolchainInfo,
 };
 use crate::rules::{evaluate_rules, free_bytes_for_path};
@@ -838,6 +839,156 @@ impl Engine {
             &known_targets,
         )
     }
+
+    // --- Reduce debug size (comment-preserving TOML profile editor with backup/undo) ---
+
+    fn debug_profile_target(&self, project_id: Option<u64>) -> Result<(PathBuf, bool, Vec<u64>)> {
+        match project_id {
+            Some(pid) => {
+                let proj = self
+                    .db
+                    .get_project(pid)?
+                    .ok_or(CoreError::ProjectNotFound(pid))?;
+                if proj.is_orphan {
+                    return Err(CoreError::External(
+                        "Orphaned target folders have no Cargo.toml. Use the global config option instead."
+                            .into(),
+                    ));
+                }
+                let path = crate::debug_profile::resolve_project_manifest_path(&proj.root_path)?;
+                let cleanup_ids: Vec<u64> = proj
+                    .items
+                    .iter()
+                    .filter(|i| {
+                        i.safety != Safety::Keep
+                            && !i.in_use
+                            && i.profile.as_deref().unwrap_or("") != "release"
+                    })
+                    .map(|i| i.id)
+                    .collect();
+                Ok((path, false, cleanup_ids))
+            }
+            None => {
+                let path = crate::debug_profile::resolve_global_config_path(&self.cargo_home);
+                let all_projects = self.db.list_projects(&ProjectFilter::default())?;
+                let cleanup_ids: Vec<u64> = all_projects
+                    .into_iter()
+                    .flat_map(|p| p.items)
+                    .filter(|i| {
+                        i.safety != Safety::Keep
+                            && !i.in_use
+                            && i.profile.as_deref().unwrap_or("") != "release"
+                    })
+                    .map(|i| i.id)
+                    .collect();
+                Ok((path, true, cleanup_ids))
+            }
+        }
+    }
+
+    pub fn preview_debug_profile(
+        &self,
+        project_id: Option<u64>,
+        preset: DebugProfilePreset,
+    ) -> Result<DebugProfilePreview> {
+        let (path, is_global, cleanup_ids) = self.debug_profile_target(project_id)?;
+        let backup = self.db.get_profile_backup(&path)?;
+        let (preview, _, _, _) = crate::debug_profile::build_apply_preview(
+            &path,
+            is_global,
+            preset,
+            backup.as_ref(),
+            cleanup_ids,
+        )?;
+        Ok(preview)
+    }
+
+    pub fn apply_debug_profile(
+        &self,
+        project_id: Option<u64>,
+        preset: DebugProfilePreset,
+    ) -> Result<DebugProfileApplyResult> {
+        let (path, is_global, cleanup_ids) = self.debug_profile_target(project_id)?;
+        let existing_backup = self.db.get_profile_backup(&path)?;
+        let (preview, after_text, backup_keys, orig_existed) =
+            crate::debug_profile::build_apply_preview(
+                &path,
+                is_global,
+                preset,
+                existing_backup.as_ref(),
+                cleanup_ids,
+            )?;
+
+        // Save backup BEFORE writing so undo is always available.
+        let record = ProfileBackupRecord {
+            file_path: path.to_string_lossy().to_string(),
+            is_global,
+            preset: preset.as_str().to_string(),
+            file_existed: orig_file_existed_flag(orig_existed),
+            keys: backup_keys,
+            applied_at: now_secs(),
+        };
+        self.db.upsert_profile_backup(&record)?;
+        crate::debug_profile::write_toml_atomic(&path, &after_text)?;
+
+        Ok(DebugProfileApplyResult {
+            file_path: preview.file_path,
+            is_global,
+            action: "apply".into(),
+            warnings: preview.warnings,
+            cleanup_item_ids: preview.cleanup_item_ids,
+        })
+    }
+
+    pub fn preview_restore_debug_profile(
+        &self,
+        project_id: Option<u64>,
+    ) -> Result<DebugProfilePreview> {
+        let (path, _, cleanup_ids) = self.debug_profile_target(project_id)?;
+        let backup = self.db.get_profile_backup(&path)?.ok_or_else(|| {
+            CoreError::External(format!("No backup found for {}.", path.display()))
+        })?;
+        let (preview, _) =
+            crate::debug_profile::build_restore_preview(&path, &backup, cleanup_ids)?;
+        Ok(preview)
+    }
+
+    pub fn restore_debug_profile(
+        &self,
+        project_id: Option<u64>,
+    ) -> Result<DebugProfileApplyResult> {
+        let (path, is_global, cleanup_ids) = self.debug_profile_target(project_id)?;
+        let backup = self.db.get_profile_backup(&path)?.ok_or_else(|| {
+            CoreError::External(format!("No backup found for {}.", path.display()))
+        })?;
+        let (preview, after_text) =
+            crate::debug_profile::build_restore_preview(&path, &backup, cleanup_ids)?;
+
+        if !backup.file_existed && after_text.trim().is_empty() && path.is_file() {
+            // Only remove a file we created ourselves when restoring leaves it completely empty.
+            let _ = std::fs::remove_file(&path);
+        } else {
+            crate::debug_profile::write_toml_atomic(&path, &after_text)?;
+        }
+        self.db.delete_profile_backup(&path)?;
+
+        Ok(DebugProfileApplyResult {
+            file_path: preview.file_path,
+            is_global,
+            action: "restore".into(),
+            warnings: preview.warnings,
+            cleanup_item_ids: preview.cleanup_item_ids,
+        })
+    }
+
+    pub fn has_debug_profile_backup(&self, project_id: Option<u64>) -> Result<bool> {
+        let (path, _, _) = self.debug_profile_target(project_id)?;
+        Ok(self.db.get_profile_backup(&path)?.is_some())
+    }
+}
+
+fn orig_file_existed_flag(v: bool) -> bool {
+    v
 }
 
 /// Resolves a filesystem watcher event path back to the owning project root directory

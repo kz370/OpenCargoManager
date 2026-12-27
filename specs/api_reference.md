@@ -18,6 +18,11 @@
 | `set_rescue_settings` | `{ mode: string, baseDir: string }` | `AppSettings` | Sets rescue mode (`"base"` \| `"inProject"`) and optional base folder override |
 | `get_default_rescue_dest` | `{ projectId: number }` | `string` | Computes default rescue path (`<base>/<slug>/<YYYY-MM-DD_HHmm>` or `<project>/rescue-artifacts`) |
 | `get_rescue_folder_info` | — | `[string, number]` | Returns active rescue base path and total size in bytes |
+| `preview_debug_profile` | `{ projectId?: number \| null, preset: DebugProfilePreset }` | `DebugProfilePreview` | Comment-preserving diff preview for workspace root `Cargo.toml` or global `CARGO_HOME/config.toml` |
+| `apply_debug_profile` | `{ projectId?: number \| null, preset: DebugProfilePreset }` | `DebugProfileApplyResult` | Backs up original 3 keys in `profile_backups` and writes via `toml_edit` |
+| `preview_restore_debug_profile` | `{ projectId?: number \| null }` | `DebugProfilePreview` | Computes selective restore diff and warns if managed keys were edited since apply |
+| `restore_debug_profile` | `{ projectId?: number \| null }` | `DebugProfileApplyResult` | Restores only the 3 managed keys (removes created empty `config.toml`) |
+| `has_debug_profile_backup` | `{ projectId?: number \| null }` | `boolean` | True when an undo backup exists for the resolved TOML file |
 | `get_mcp_status` | — | `McpStatus` | Loopback MCP HTTP server state, URL, port, token, and bind error |
 | `set_mcp_config` | `{ enabled: boolean, port: number }` | `McpStatus` | Starts/stops local `127.0.0.1` MCP server (port `1024..=65535`) |
 | `regenerate_mcp_token` | — | `McpStatus` | Generates a fresh 256-bit Bearer token and restarts MCP server if running |

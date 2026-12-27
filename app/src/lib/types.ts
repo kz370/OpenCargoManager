@@ -213,6 +213,39 @@ export interface EditorEntry {
   available: boolean;
 }
 
+export type DebugProfilePreset = 'balanced' | 'smallest';
+
+export interface ProfileKeyValue {
+  key: string;
+  current: string | null;
+  next: string | null;
+  changed: boolean;
+}
+
+export interface DebugProfilePreview {
+  filePath: string;
+  fileExists: boolean;
+  isGlobal: boolean;
+  action: 'apply' | 'restore';
+  preset: DebugProfilePreset | null;
+  keys: ProfileKeyValue[];
+  diff: string;
+  hasChanges: boolean;
+  hasBackup: boolean;
+  backupPreset: string | null;
+  warnings: string[];
+  modifiedSinceApply: string[];
+  cleanupItemIds: number[];
+}
+
+export interface DebugProfileApplyResult {
+  filePath: string;
+  isGlobal: boolean;
+  action: 'apply' | 'restore';
+  warnings: string[];
+  cleanupItemIds: number[];
+}
+
 export interface McpStatus {
   running: boolean;
   enabled: boolean;

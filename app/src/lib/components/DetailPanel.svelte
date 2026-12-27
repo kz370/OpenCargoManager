@@ -13,6 +13,7 @@
     onToggleItem,
     onSaveProjectSettings,
     onRescue,
+    onOpenDebugProfile,
     onClose,
     drawer = false,
   }: {
@@ -22,6 +23,7 @@
     onToggleItem: (item: Item) => void;
     onSaveProjectSettings?: (next: ProjectSettings) => Promise<void>;
     onRescue: (project: ProjectRecord) => void;
+    onOpenDebugProfile?: (project: ProjectRecord) => void;
     onClose: () => void;
     drawer?: boolean;
   } = $props();
@@ -123,6 +125,12 @@
         {#if project.isOrphan}<span class="tag">Orphaned</span>{/if}
       </div>
       <div class="meta muted">Last modified {formatRelativeTime(project.lastModified)}</div>
+      {#if !project.isOrphan && onOpenDebugProfile}
+        <button type="button" class="btn btn-sm" style="align-self: flex-start; margin-top: 4px;" onclick={() => onOpenDebugProfile(project)}>
+          <Icon name="tools" size={13} />
+          <span>Reduce debug size…</span>
+        </button>
+      {/if}
     </div>
 
     {#if project.inUse && project.inUseReason}
@@ -275,7 +283,7 @@
   }
 
   .detail {
-    width: 328px;
+    width: 420px;
     flex-shrink: 0;
     height: 100%;
     overflow-y: auto;
@@ -293,7 +301,7 @@
     right: 0;
     bottom: 0;
     z-index: 50;
-    width: min(360px, 92vw);
+    width: min(440px, 94vw);
     box-shadow: var(--shadow-dialog);
   }
 

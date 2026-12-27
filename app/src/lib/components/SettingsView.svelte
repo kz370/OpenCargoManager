@@ -27,6 +27,7 @@
     onChangeStartMinimized,
     onSaveDataDir,
     onSaveRescueSettings,
+    onOpenGlobalDebugProfile,
     onOpenFolder,
     onQuitApp,
   }: {
@@ -50,6 +51,7 @@
     onChangeStartMinimized: (enabled: boolean) => Promise<void>;
     onSaveDataDir: (path: string) => Promise<void>;
     onSaveRescueSettings: (mode: 'base' | 'inProject', baseDir: string) => Promise<void>;
+    onOpenGlobalDebugProfile?: () => void;
     onOpenFolder: (path: string) => Promise<void>;
     onQuitApp: () => Promise<void>;
   } = $props();
@@ -571,6 +573,23 @@
         <Icon name="power" size={14} />
         <span>Quit OpenCargoManager</span>
       </button>
+    </div>
+  </section>
+
+  <section class="card section">
+    <div class="section-head">
+      <div>
+        <h2>Reduce debug size (all projects)</h2>
+        <p class="muted">
+          Applies <code>profile.dev</code> debug presets to <code>CARGO_HOME/config.toml</code> with exact diff preview and restore. Settings in <code>config.toml</code> override <code>Cargo.toml</code>.
+        </p>
+      </div>
+      {#if onOpenGlobalDebugProfile}
+        <button type="button" class="btn btn-sm" onclick={onOpenGlobalDebugProfile}>
+          <Icon name="tools" size={13} />
+          <span>Configure…</span>
+        </button>
+      {/if}
     </div>
   </section>
 

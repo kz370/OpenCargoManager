@@ -1,8 +1,8 @@
 use crate::error::Result;
 use crate::model::{
     AppSettings, ArtifactInfo, AutoCleanConfig, CleanEntryResult, CleanupHistoryEntry,
-    CleanupHistoryRecord, DeleteMode, Exclusion, Item, ItemKind, ProjectFilter, ProjectRecord,
-    ProjectSettings, Safety, ScanRoot,
+    CleanupHistoryRecord, DeleteMode, Exclusion, Item, ItemKind, ProfileBackupRecord,
+    ProfileKeyBackup, ProjectFilter, ProjectRecord, ProjectSettings, Safety, ScanRoot,
 };
 use crate::rules::normalize_project_key;
 use crate::safety::{is_path_within, strip_verbatim_prefix};
@@ -122,6 +122,15 @@ impl Database {
                 key TEXT PRIMARY KEY,
                 value TEXT NOT NULL
             );
+
+            CREATE TABLE IF NOT EXISTS profile_backups (
+                file_path TEXT PRIMARY KEY,
+                is_global INTEGER NOT NULL DEFAULT 0,
+                preset TEXT NOT NULL,
+                file_existed INTEGER NOT NULL DEFAULT 1,
+                keys_json TEXT NOT NULL,
+                applied_at INTEGER NOT NULL
+            );
             "#,
         )?;
         // Lightweight migrations for existing databases.
@@ -167,6 +176,67 @@ impl Database {
             "INSERT INTO settings (key, value) VALUES (?1, ?2)
              ON CONFLICT(key) DO UPDATE SET value = excluded.value",
             params![key, value],
+        )?;
+        Ok(())
+    }
+
+    // --- Debug profile backups ---
+
+    pub fn get_profile_backup(&self, file_path: &Path) -> Result<Option<ProfileBackupRecord>> {
+        let key = normalize_project_key(file_path);
+        let conn = self.conn.lock().expect("db mutex poisoned");
+        let mut stmt = conn.prepare(
+            "SELECT file_path, is_global, preset, file_existed, keys_json, applied_at
+             FROM profile_backups WHERE file_path = ?1",
+        )?;
+        let mut rows = stmt.query(params![key])?;
+        if let Some(row) = rows.next()? {
+            let keys_json: String = row.get(4)?;
+            let keys: Vec<ProfileKeyBackup> = serde_json::from_str(&keys_json).unwrap_or_default();
+            Ok(Some(ProfileBackupRecord {
+                file_path: row.get(0)?,
+                is_global: row.get::<_, i64>(1)? != 0,
+                preset: row.get(2)?,
+                file_existed: row.get::<_, i64>(3)? != 0,
+                keys,
+                applied_at: row.get::<_, i64>(5)? as u64,
+            }))
+        } else {
+            Ok(None)
+        }
+    }
+
+    pub fn upsert_profile_backup(&self, record: &ProfileBackupRecord) -> Result<()> {
+        let key = normalize_project_key(Path::new(&record.file_path));
+        let keys_json = serde_json::to_string(&record.keys)?;
+        let conn = self.conn.lock().expect("db mutex poisoned");
+        conn.execute(
+            "INSERT INTO profile_backups (file_path, is_global, preset, file_existed, keys_json, applied_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+             ON CONFLICT(file_path) DO UPDATE SET
+               is_global = excluded.is_global,
+               preset = excluded.preset,
+               file_existed = excluded.file_existed,
+               keys_json = excluded.keys_json,
+               applied_at = excluded.applied_at",
+            params![
+                key,
+                if record.is_global { 1 } else { 0 },
+                record.preset,
+                if record.file_existed { 1 } else { 0 },
+                keys_json,
+                record.applied_at as i64,
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn delete_profile_backup(&self, file_path: &Path) -> Result<()> {
+        let key = normalize_project_key(file_path);
+        let conn = self.conn.lock().expect("db mutex poisoned");
+        conn.execute(
+            "DELETE FROM profile_backups WHERE file_path = ?1",
+            params![key],
         )?;
         Ok(())
     }

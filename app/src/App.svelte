@@ -34,6 +34,7 @@
   import FirstRun from './lib/components/FirstRun.svelte';
   import PreviewDialog from './lib/components/PreviewDialog.svelte';
   import RescueDialog from './lib/components/RescueDialog.svelte';
+  import DebugProfileDialog from './lib/components/DebugProfileDialog.svelte';
   import TitleBar from './lib/components/TitleBar.svelte';
   import Icon from './lib/components/Icon.svelte';
 
@@ -139,6 +140,7 @@
   let cleanEntries = $state<CleanEntryResult[]>([]);
   let cleanSummary = $state<CleanupSummary | null>(null);
   let rescueProject = $state<ProjectRecord | null>(null);
+  let debugProfileTarget = $state<{ projectId: number | null; title: string } | null>(null);
 
   let searchInputEl = $state<HTMLInputElement | null>(null);
 
@@ -284,7 +286,8 @@
       setTimeout(() => searchInputEl?.focus(), 0);
     }
     if (e.key === 'Escape') {
-      if (rescueProject) rescueProject = null;
+      if (debugProfileTarget) debugProfileTarget = null;
+      else if (rescueProject) rescueProject = null;
       else if (activePlan && !cleanRunning) closePlanDialog();
       else if (compact && detailOpen && activeProject) detailOpen = false;
     }
@@ -871,6 +874,8 @@
                 onToggleItem={toggleItem}
                 onSaveProjectSettings={saveProjectSettings}
                 onRescue={(p) => (rescueProject = p)}
+                onOpenDebugProfile={(p) =>
+                  (debugProfileTarget = { projectId: p.id, title: `${p.name} (workspace root Cargo.toml)` })}
                 onClose={() => {
                   detailOpen = false;
                   activeProjectId = null;
@@ -917,6 +922,11 @@
             onChangeStartMinimized={changeStartMinimized}
             onSaveDataDir={saveDataDir}
             onSaveRescueSettings={saveRescueSettings}
+            onOpenGlobalDebugProfile={() =>
+              (debugProfileTarget = {
+                projectId: null,
+                title: 'All projects (CARGO_HOME/config.toml)',
+              })}
             onOpenFolder={openFolderPath}
             onQuitApp={quitApp}
           />
@@ -960,6 +970,15 @@
 
   {#if rescueProject}
     <RescueDialog project={rescueProject} onClose={() => (rescueProject = null)} />
+  {/if}
+
+  {#if debugProfileTarget}
+    <DebugProfileDialog
+      projectId={debugProfileTarget.projectId}
+      title={debugProfileTarget.title}
+      onPreviewCleanup={previewSpecificItems}
+      onClose={() => (debugProfileTarget = null)}
+    />
   {/if}
 {/if}
   </div>

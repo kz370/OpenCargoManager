@@ -348,29 +348,52 @@
       <section id="screenshots" class="section container">
         <div class="section-head">
           <h2>Inside OpenCargoManager</h2>
-          <p class="muted">Real screenshots from the desktop app — follows your light or dark theme automatically.</p>
+          <p class="muted">Real screenshots from the desktop app — click or use arrow keys to explore.</p>
         </div>
 
-        <div class="card shots-card">
-          <div class="shots-tabs" role="tablist" aria-label="App screenshots">
-            <button type="button" class="shot-tab active" role="tab" aria-selected="true" data-shot="overview">Overview</button>
-            <button type="button" class="shot-tab" role="tab" aria-selected="false" data-shot="projects">Projects</button>
-            <button type="button" class="shot-tab" role="tab" aria-selected="false" data-shot="detail">Detail panel</button>
-            <button type="button" class="shot-tab" role="tab" aria-selected="false" data-shot="preview">Preview removal</button>
-            <button type="button" class="shot-tab" role="tab" aria-selected="false" data-shot="rules">Auto-clean rules</button>
+        <div class="showcase">
+          <div class="tour-tabs" role="tablist" aria-label="App screens">
+            <button type="button" class="tour-tab" role="tab" aria-selected="true" data-shot="overview">
+              <span class="tour-dot" aria-hidden="true"></span>
+              <span>Overview</span>
+            </button>
+            <button type="button" class="tour-tab" role="tab" aria-selected="false" data-shot="projects">
+              <span class="tour-dot" aria-hidden="true"></span>
+              <span>Projects</span>
+            </button>
+            <button type="button" class="tour-tab" role="tab" aria-selected="false" data-shot="detail">
+              <span class="tour-dot" aria-hidden="true"></span>
+              <span>Detail panel</span>
+            </button>
+            <button type="button" class="tour-tab" role="tab" aria-selected="false" data-shot="preview">
+              <span class="tour-dot" aria-hidden="true"></span>
+              <span>Preview removal</span>
+            </button>
+            <button type="button" class="tour-tab" role="tab" aria-selected="false" data-shot="rules">
+              <span class="tour-dot" aria-hidden="true"></span>
+              <span>Auto-clean rules</span>
+            </button>
           </div>
 
-          <figure class="shot-frame">
+          <figure class="card shot-panel">
+            <div class="shot-bar" aria-hidden="true">
+              <span class="shot-win-dot"></span>
+              <span class="shot-win-dot"></span>
+              <span class="shot-win-dot"></span>
+              <span class="shot-title" id="shot-title">OpenCargoManager — Overview</span>
+            </div>
             <img
               id="shot-img"
               src="website/assets/img/shot-overview-dark.webp"
               alt="OpenCargoManager Overview screen showing total Rust disk usage, breakdown strip, and biggest/stalest projects"
               width="1160"
               height="760"
-              loading="lazy"
             />
-            <figcaption id="shot-caption" class="muted">
-              Disk breakdown across build outputs, registry cache, git cache, and toolchains — with one-click safe cleanup.
+            <figcaption class="shot-caption">
+              <strong id="shot-name">Overview</strong>
+              <span id="shot-caption" class="muted">
+                Disk breakdown across build outputs, registry cache, git cache, and toolchains — with one-click safe cleanup.
+              </span>
             </figcaption>
           </figure>
         </div>

@@ -29,6 +29,12 @@ RuleSkip             { project_id: u64, project_name: String, path: PathBuf, rea
 RuleWarning          { project_id: Option<u64>, project_name: Option<String>, message: String }
 RuleReport           { candidates: Vec<RuleCandidate>, skipped: Vec<RuleSkip>, warnings: Vec<RuleWarning>, total_bytes: u64, item_ids: Vec<u64>, evaluated_at: u64 }
 AutoCleanRunResult   { dry_run: bool, report: RuleReport, summary: Option<CleanupSummary> }
+DebugProfilePreset = Balanced | Smallest
+ProfileKeyValue     { key: String, current: Option<String>, next: Option<String>, changed: bool }
+ProfileKeyBackup    { key: String, original_value: Option<String>, applied_value: String }
+ProfileBackupRecord { file_path: String, is_global: bool, preset: String, file_existed: bool, keys: Vec<ProfileKeyBackup>, applied_at: u64 }
+DebugProfilePreview { file_path: String, file_exists: bool, is_global: bool, action: String, preset: Option<DebugProfilePreset>, keys: Vec<ProfileKeyValue>, diff: String, has_changes: bool, has_backup: bool, backup_preset: Option<String>, warnings: Vec<String>, modified_since_apply: Vec<String>, cleanup_item_ids: Vec<u64> }
+DebugProfileApplyResult { file_path: String, is_global: bool, action: String, warnings: Vec<String>, cleanup_item_ids: Vec<u64> }
 McpConfig            { enabled: bool (false), port: u16 (3847), token: String }
 McpStatus            { running: bool, enabled: bool, port: u16, url: String, token: String, error: Option<String> }
 AppSettings          { theme: String, delete_mode: DeleteMode, first_run_complete: bool, close_to_tray: bool, auto_watch: bool, start_with_windows: bool, start_minimized: bool, data_dir: String, rescue_mode: String, rescue_base_dir: String, auto_clean: AutoCleanConfig, cargo_home: PathBuf, rustup_home: PathBuf }
@@ -46,3 +52,4 @@ project_settings(path PK, never_clean, hidden, excluded, size_limit_enabled, siz
 cleanups(id PK, started_at, freed_bytes, delete_mode, source)
 cleanup_entries(id PK, cleanup_id FK->cleanups ON DELETE CASCADE, path, bytes, status, message)
 settings(key PK, value)
+profile_backups(file_path PK, is_global, preset, file_existed, keys_json, applied_at)
