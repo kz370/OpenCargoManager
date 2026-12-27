@@ -118,6 +118,23 @@ export interface CleanupHistoryEntry {
   message: string;
 }
 
+export interface AppInfo {
+  name: string;
+  version: string;
+  license: string;
+  repoUrl: string;
+  websiteUrl: string;
+  releasesUrl: string;
+}
+
+export interface UpdateCheckResult {
+  currentVersion: string;
+  latestVersion: string;
+  updateAvailable: boolean;
+  releaseUrl: string;
+  publishedAt: string | null;
+}
+
 export interface CleanupHistoryRecord {
   id: number;
   startedAt: number;

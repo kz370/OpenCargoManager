@@ -776,6 +776,166 @@ async fn open_in_editor(
     .map_err(map_err)?
 }
 
+const REPO_URL: &str = "https://github.com/kz370/OpenCargoManager";
+const RELEASES_URL: &str = "https://github.com/kz370/OpenCargoManager/releases";
+const WEBSITE_URL: &str = "https://kz370.github.io/OpenCargoManager/";
+const LATEST_RELEASE_API: &str =
+    "https://api.github.com/repos/kz370/OpenCargoManager/releases/latest";
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AppInfo {
+    name: &'static str,
+    version: &'static str,
+    license: &'static str,
+    repo_url: &'static str,
+    website_url: &'static str,
+    releases_url: &'static str,
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct UpdateCheckResult {
+    current_version: String,
+    latest_version: String,
+    update_available: bool,
+    release_url: String,
+    published_at: Option<String>,
+}
+
+fn parse_semver(v: &str) -> Option<(u64, u64, u64)> {
+    let trimmed = v.trim().trim_start_matches('v').trim_start_matches('V');
+    let core = trimmed.split('-').next()?;
+    let mut parts = core.split('.');
+    let major = parts.next()?.parse::<u64>().ok()?;
+    let minor = parts.next()?.parse::<u64>().ok()?;
+    let patch = parts.next()?.parse::<u64>().ok()?;
+    Some((major, minor, patch))
+}
+
+#[tauri::command]
+fn get_app_info() -> AppInfo {
+    AppInfo {
+        name: "OpenCargoManager",
+        version: env!("CARGO_PKG_VERSION"),
+        license: "MIT",
+        repo_url: REPO_URL,
+        website_url: WEBSITE_URL,
+        releases_url: RELEASES_URL,
+    }
+}
+
+#[tauri::command]
+async fn check_for_updates() -> Result<UpdateCheckResult, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut cmd = std::process::Command::new("curl");
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+            cmd.creation_flags(CREATE_NO_WINDOW);
+        }
+        let out = cmd
+            .args([
+                "--silent",
+                "--show-error",
+                "--fail",
+                "--location",
+                "--max-time",
+                "10",
+                "-H",
+                "Accept: application/vnd.github+json",
+                "-H",
+                "User-Agent: OpenCargoManager",
+                LATEST_RELEASE_API,
+            ])
+            .output()
+            .map_err(|e| format!("Could not run curl to check for updates: {e}"))?;
+
+        if !out.status.success() {
+            let err = String::from_utf8_lossy(&out.stderr);
+            return Err(format!(
+                "Update check failed. Check your internet connection and try again. {}",
+                err.trim()
+            ));
+        }
+
+        let val: serde_json::Value = serde_json::from_slice(&out.stdout)
+            .map_err(|e| format!("Invalid response from GitHub releases API: {e}"))?;
+        let tag = val
+            .get("tag_name")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "GitHub release response is missing tag_name.".to_string())?;
+        let latest = tag.trim().trim_start_matches('v').to_string();
+        let current = env!("CARGO_PKG_VERSION").to_string();
+        let update_available = match (parse_semver(&current), parse_semver(&latest)) {
+            (Some(c), Some(l)) => l > c,
+            _ => latest != current,
+        };
+        let release_url = val
+            .get("html_url")
+            .and_then(|v| v.as_str())
+            .filter(|u| u.starts_with("https://github.com/kz370/OpenCargoManager/"))
+            .unwrap_or(RELEASES_URL)
+            .to_string();
+        let published_at = val
+            .get("published_at")
+            .and_then(|v| v.as_str())
+            .map(ToOwned::to_owned);
+
+        Ok(UpdateCheckResult {
+            current_version: current,
+            latest_version: latest,
+            update_available,
+            release_url,
+            published_at,
+        })
+    })
+    .await
+    .map_err(map_err)?
+}
+
+#[tauri::command]
+async fn open_external_url(url: String) -> Result<(), String> {
+    let allowed = url == REPO_URL
+        || url == WEBSITE_URL
+        || url == RELEASES_URL
+        || url.starts_with("https://github.com/kz370/OpenCargoManager/")
+        || url.starts_with("https://kz370.github.io/OpenCargoManager/");
+    if !allowed {
+        return Err("Blocked opening an untrusted external URL.".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+            std::process::Command::new("rundll32")
+                .args(["url.dll,FileProtocolHandler", &url])
+                .creation_flags(CREATE_NO_WINDOW)
+                .spawn()
+                .map_err(map_err)?;
+        }
+        #[cfg(target_os = "macos")]
+        {
+            std::process::Command::new("open")
+                .arg(&url)
+                .spawn()
+                .map_err(map_err)?;
+        }
+        #[cfg(all(unix, not(target_os = "macos")))]
+        {
+            std::process::Command::new("xdg-open")
+                .arg(&url)
+                .spawn()
+                .map_err(map_err)?;
+        }
+        Ok(())
+    })
+    .await
+    .map_err(map_err)?
+}
+
 #[tauri::command]
 async fn refresh_project(
     app: AppHandle,
@@ -1233,6 +1393,9 @@ pub fn run() {
             open_in_terminal,
             run_project_command,
             open_in_editor,
+            get_app_info,
+            check_for_updates,
+            open_external_url,
             refresh_project,
             evaluate_rules,
             run_auto_clean,

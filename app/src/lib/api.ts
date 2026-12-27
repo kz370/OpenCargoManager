@@ -2,6 +2,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 import { open } from '@tauri-apps/plugin-dialog';
 import type {
+  AppInfo,
   AppSettings,
   AutoCleanConfig,
   AutoCleanRunResult,
@@ -27,6 +28,7 @@ import type {
   ScanProgressEvent,
   ScanRoot,
   ToolchainInfo,
+  UpdateCheckResult,
 } from './types';
 
 export const api = {
@@ -87,6 +89,9 @@ export const api = {
   ) => invoke<string>('run_project_command', { path, commandId }),
   openInEditor: (editorId: string, path: string) =>
     invoke<void>('open_in_editor', { editorId, path }),
+  getAppInfo: () => invoke<AppInfo>('get_app_info'),
+  checkForUpdates: () => invoke<UpdateCheckResult>('check_for_updates'),
+  openExternalUrl: (url: string) => invoke<void>('open_external_url', { url }),
   evaluateRules: () => invoke<RuleReport>('evaluate_rules'),
   runAutoClean: (dryRun: boolean) => invoke<AutoCleanRunResult>('run_auto_clean', { dryRun }),
   quitApp: () => invoke<void>('quit_app'),

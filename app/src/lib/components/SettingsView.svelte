@@ -1,6 +1,14 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import type { AppSettings, DeleteMode, EditorEntry, Exclusion, ScanRoot } from '../types';
+  import type {
+    AppInfo,
+    AppSettings,
+    DeleteMode,
+    EditorEntry,
+    Exclusion,
+    ScanRoot,
+    UpdateCheckResult,
+  } from '../types';
   import { api } from '../api';
   import { formatBytes } from '../format';
   import Icon from './Icon.svelte';
@@ -60,6 +68,30 @@
   let rescueBaseInput = $state('');
   let rescueFolderPath = $state('');
   let rescueFolderBytes = $state(0);
+  let appInfo = $state<AppInfo | null>(null);
+  let updateChecking = $state(false);
+  let updateResult = $state<UpdateCheckResult | null>(null);
+  let updateError = $state<string | null>(null);
+
+  async function runUpdateCheck() {
+    updateChecking = true;
+    updateError = null;
+    try {
+      updateResult = await api.checkForUpdates();
+    } catch (e) {
+      updateError = String(e);
+    } finally {
+      updateChecking = false;
+    }
+  }
+
+  async function openUrl(url: string) {
+    try {
+      await api.openExternalUrl(url);
+    } catch (e) {
+      error = String(e);
+    }
+  }
 
   $effect(() => {
     dataDirInput = settings.dataDir;
@@ -78,6 +110,12 @@
 
   onMount(() => {
     void refreshRescueInfo();
+    void api
+      .getAppInfo()
+      .then((info) => {
+        appInfo = info;
+      })
+      .catch(() => {});
   });
 
   async function pickDataDir() {
@@ -646,6 +684,122 @@
       </div>
     </div>
   </section>
+
+  <section class="card section">
+    <div class="section-head">
+      <div>
+        <h2>Updates</h2>
+        <p class="muted">
+          Checks the latest GitHub Release for OpenCargoManager. Never downloads or installs automatically.
+        </p>
+      </div>
+      <div class="btn-group">
+        <span class="tt-wrap" data-tooltip={updateChecking ? 'Checking GitHub Releases…' : undefined}>
+          <button type="button" class="btn btn-sm" disabled={updateChecking} onclick={() => void runUpdateCheck()}>
+            <Icon name="refreshAll" size={13} />
+            <span>{updateChecking ? 'Checking…' : 'Check for updates'}</span>
+          </button>
+        </span>
+        {#if updateResult?.updateAvailable}
+          <button
+            type="button"
+            class="btn btn-primary btn-sm"
+            onclick={() => void openUrl(updateResult!.releaseUrl)}
+          >
+            <Icon name="globe" size={13} />
+            <span>Download v{updateResult.latestVersion}</span>
+          </button>
+        {/if}
+      </div>
+    </div>
+
+    <div class="grouped-panel">
+      <div class="grouped-row">
+        <span class="grouped-key">Installed</span>
+        <div class="grouped-vals">
+          <span class="grouped-val">v{appInfo?.version ?? '0.1.0'}</span>
+        </div>
+      </div>
+      <div class="grouped-row">
+        <span class="grouped-key">Status</span>
+        <div class="grouped-vals">
+          {#if updateError}
+            <span class="update-err">{updateError}</span>
+          {:else if updateResult}
+            {#if updateResult.updateAvailable}
+              <span class="tag tag-orphan">Update available: v{updateResult.latestVersion}</span>
+            {:else}
+              <span class="tag tag-tauri">Up to date (v{updateResult.latestVersion})</span>
+            {/if}
+          {:else}
+            <span class="muted">Not checked yet. Click "Check for updates".</span>
+          {/if}
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="card section">
+    <div class="section-head">
+      <div>
+        <h2>About</h2>
+        <p class="muted">
+          A local-only desktop app and CLI that inspects, protects, and cleans Rust build output safely.
+        </p>
+      </div>
+      <span class="tag tag-tauri">v{appInfo?.version ?? '0.1.0'}</span>
+    </div>
+
+    <div class="grouped-panel">
+      <div class="grouped-row">
+        <span class="grouped-key">License</span>
+        <div class="grouped-vals">
+          <span class="grouped-val">{appInfo?.license ?? 'MIT'}</span>
+          <span class="grouped-sep" aria-hidden="true">·</span>
+          <span class="muted">Local only · Zero telemetry · No account</span>
+        </div>
+      </div>
+      <div class="grouped-row">
+        <span class="grouped-key">Executables</span>
+        <div class="grouped-vals">
+          <span class="grouped-val">ocm.exe</span>
+          <span class="grouped-sep" aria-hidden="true">·</span>
+          <span class="grouped-val">ocmc.exe</span>
+          <span class="grouped-sep" aria-hidden="true">·</span>
+          <span class="muted">Built-in loopback MCP server</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="about-actions">
+      <div class="btn-group">
+        <button
+          type="button"
+          class="btn btn-sm"
+          onclick={() => void openUrl(appInfo?.repoUrl ?? 'https://github.com/kz370/OpenCargoManager')}
+        >
+          <Icon name="code" size={13} />
+          <span>GitHub</span>
+        </button>
+        <button
+          type="button"
+          class="btn btn-sm"
+          onclick={() => void openUrl(appInfo?.websiteUrl ?? 'https://kz370.github.io/OpenCargoManager/')}
+        >
+          <Icon name="globe" size={13} />
+          <span>Website</span>
+        </button>
+        <button
+          type="button"
+          class="btn btn-sm"
+          onclick={() => void openUrl(appInfo?.releasesUrl ?? 'https://github.com/kz370/OpenCargoManager/releases')}
+        >
+          <Icon name="archive" size={13} />
+          <span>Releases</span>
+        </button>
+      </div>
+    </div>
+  </section>
     </div>
   </div>
 </div>
@@ -825,5 +979,15 @@
 
   :global([data-theme='dark']) .theme-opt.active {
     background: var(--accent-soft);
+  }
+
+  .about-actions {
+    display: flex;
+    align-items: center;
+  }
+
+  .update-err {
+    color: var(--danger);
+    font-size: var(--text-xs);
   }
 </style>
