@@ -4,10 +4,24 @@ use std::path::Path;
 use std::process::Command;
 use std::sync::atomic::AtomicBool;
 
+fn hidden_command(program: &str) -> Command {
+    let mut cmd = Command::new(program);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+    cmd
+}
+
 /// Lists installed `rustup` toolchains, their installed targets, and disk usage.
 /// Gracefully returns an empty list if `rustup` is not installed.
 pub fn list_toolchains(rustup_home: &Path, cancel: &AtomicBool) -> Vec<ToolchainInfo> {
-    let Ok(output) = Command::new("rustup").args(["toolchain", "list"]).output() else {
+    let Ok(output) = hidden_command("rustup")
+        .args(["toolchain", "list"])
+        .output()
+    else {
         return Vec::new();
     };
     if !output.status.success() {
@@ -55,7 +69,7 @@ pub fn list_toolchains(rustup_home: &Path, cancel: &AtomicBool) -> Vec<Toolchain
 }
 
 fn list_targets_for_toolchain(toolchain: &str) -> Vec<String> {
-    let Ok(output) = Command::new("rustup")
+    let Ok(output) = hidden_command("rustup")
         .args(["target", "list", "--installed", "--toolchain", toolchain])
         .output()
     else {

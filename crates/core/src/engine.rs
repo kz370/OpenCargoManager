@@ -601,6 +601,22 @@ impl Engine {
                         cached.is_workspace = target.is_workspace;
                         cached.is_orphan = target.is_orphan;
                         cached.shared_projects = target.shared_projects.clone();
+                        // Always re-check live locks and running executables even when sizes are cached.
+                        let proj_root = if cached.is_orphan {
+                            None
+                        } else {
+                            Some(cached.root_path.as_path())
+                        };
+                        let live_reason = monitor.check_path_in_use(proj_root, &cached.target_path);
+                        cached.in_use = live_reason.is_some();
+                        cached.in_use_reason = live_reason.clone();
+                        for it in &mut cached.items {
+                            let item_reason = monitor
+                                .check_path_in_use(proj_root, &it.path)
+                                .or_else(|| live_reason.clone());
+                            it.in_use = item_reason.is_some();
+                            it.in_use_reason = item_reason;
+                        }
                         self.db
                             .upsert_single_project_with_sig(&mut cached, &current_sig)?;
                         seen_targets.push(cached.target_path.clone());
@@ -818,7 +834,34 @@ impl Engine {
             .into_iter()
             .map(|r| r.path)
             .collect();
-        run_plan_with_source(&self.db, &stored, &roots, &self.cargo_home, source, on_item)
+        let affected_project_roots: Vec<(PathBuf, bool)> = {
+            let mut seen = std::collections::HashSet::new();
+            let mut list = Vec::new();
+            for item in &stored.plan.items {
+                if let Some(pid) = item.project_id {
+                    if seen.insert(pid) {
+                        if let Ok(Some(proj)) = self.db.get_project(pid) {
+                            list.push((proj.root_path, proj.is_orphan));
+                        }
+                    }
+                }
+            }
+            list
+        };
+        let summary =
+            run_plan_with_source(&self.db, &stored, &roots, &self.cargo_home, source, on_item)?;
+
+        // Immediately recalculate affected projects (and drop deleted orphans) so UI sizes
+        // update right when cleanup finishes without requiring a manual refresh or scan.
+        for (root_path, is_orphan) in affected_project_roots {
+            if is_orphan && !root_path.exists() {
+                let _ = self.db.remove_projects_under_root(&root_path);
+            } else {
+                let _ = self.refresh_project_path(&root_path);
+            }
+        }
+
+        Ok(summary)
     }
 
     pub fn rescue_artifacts(&self, project_id: u64, dest_dir: &Path) -> Result<RescueResult> {

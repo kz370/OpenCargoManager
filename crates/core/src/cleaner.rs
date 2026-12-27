@@ -355,10 +355,27 @@ where
     })
 }
 
-/// Safely removes a directory tree without ever following symlinks or Windows junctions.
-/// Removes symlink entries themselves only if they are children inside the verified tree,
-/// never recursing into their targets.
+fn meta_is_reparse_or_symlink(meta: &fs::Metadata) -> bool {
+    if meta.file_type().is_symlink() {
+        return true;
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0400;
+        if meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+            return true;
+        }
+    }
+    false
+}
+
+/// Safely removes a directory tree in parallel without ever following symlinks or Windows junctions.
+/// Uses a single metadata call per entry and `rayon` for NTFS-friendly parallel deletion of
+/// large Cargo `target/` folders (tens of thousands of tiny files).
 fn remove_dir_safe(root: &Path) -> std::io::Result<()> {
+    use rayon::prelude::*;
+
     if is_reparse_or_symlink(root) {
         return Err(std::io::Error::new(
             std::io::ErrorKind::InvalidInput,
@@ -366,38 +383,81 @@ fn remove_dir_safe(root: &Path) -> std::io::Result<()> {
         ));
     }
 
-    let entries = fs::read_dir(root)?;
-    for entry in entries {
+    let mut files: Vec<(PathBuf, bool)> = Vec::new();
+    let mut subdirs: Vec<PathBuf> = Vec::new();
+    let mut link_dirs: Vec<PathBuf> = Vec::new();
+
+    for entry in fs::read_dir(root)? {
         let entry = entry?;
         let p = entry.path();
-        if is_reparse_or_symlink(&p) {
-            // Remove only the link entry itself, never descend into target
-            let meta = fs::symlink_metadata(&p)?;
+        let meta = match fs::symlink_metadata(&p) {
+            Ok(m) => m,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(e) => return Err(e),
+        };
+        if meta_is_reparse_or_symlink(&meta) {
+            // Remove only the link entry itself, never descend into its target.
             if meta.is_dir() {
-                fs::remove_dir(&p)?;
+                link_dirs.push(p);
             } else {
-                fs::remove_file(&p)?;
+                files.push((p, false));
             }
             continue;
         }
-        let meta = fs::symlink_metadata(&p)?;
         if meta.is_dir() {
-            remove_dir_safe(&p)?;
+            subdirs.push(p);
         } else {
-            // Handle read-only files on Windows (e.g. git packfiles)
-            #[cfg(windows)]
-            {
-                let mut perms = meta.permissions();
-                if perms.readonly() {
-                    #[allow(clippy::permissions_set_readonly_false)]
-                    perms.set_readonly(false);
-                    let _ = fs::set_permissions(&p, perms);
-                }
-            }
-            fs::remove_file(&p)?;
+            let readonly = meta.permissions().readonly();
+            files.push((p, readonly));
         }
     }
-    fs::remove_dir(root)
+
+    // Delete link directories directly (without recursing).
+    for ld in link_dirs {
+        match fs::remove_dir(&ld) {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e),
+        }
+    }
+
+    // Delete files in parallel — drastically faster for Cargo's small-file-heavy directories.
+    let file_err: Option<std::io::Error> = files.par_iter().find_map_any(|(p, readonly)| {
+        #[cfg(windows)]
+        if *readonly {
+            if let Ok(meta) = fs::symlink_metadata(p) {
+                let mut perms = meta.permissions();
+                #[allow(clippy::permissions_set_readonly_false)]
+                perms.set_readonly(false);
+                let _ = fs::set_permissions(p, perms);
+            }
+        }
+        #[cfg(not(windows))]
+        let _ = readonly;
+
+        match fs::remove_file(p) {
+            Ok(()) => None,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+            Err(e) => Some(e),
+        }
+    });
+    if let Some(e) = file_err {
+        return Err(e);
+    }
+
+    // Recurse into real subdirectories in parallel.
+    let dir_err: Option<std::io::Error> = subdirs
+        .par_iter()
+        .find_map_any(|d| remove_dir_safe(d).err());
+    if let Some(e) = dir_err {
+        return Err(e);
+    }
+
+    match fs::remove_dir(root) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(e),
+    }
 }
 
 /// Returns the default user-facing OpenCargoManager data folder:

@@ -842,7 +842,19 @@
                 <span>Cancel</span>
               </button>
             {:else}
-              <button type="button" class="btn btn-sm" onclick={() => startScan(false)} data-tooltip="Incremental refresh (skips unchanged targets)">
+              <button
+                type="button"
+                class="btn btn-sm"
+                onclick={async () => {
+                  await refreshData();
+                  setBanner({ tone: 'info', text: 'Refreshed saved view from disk.' });
+                }}
+                data-tooltip="Refresh all views from database (stay on current page)"
+              >
+                <Icon name="refreshAll" size={14} />
+                <span class="btn-label-hide-xs">Refresh all</span>
+              </button>
+              <button type="button" class="btn btn-sm" onclick={() => startScan(false)} data-tooltip="Incremental scan (re-checks live locks, skips unchanged sizes)">
                 <Icon name="scan" size={14} />
                 <span>Scan</span>
               </button>

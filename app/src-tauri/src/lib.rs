@@ -259,6 +259,12 @@ fn spawn_auto_clean_scheduler(app: AppHandle, engine: Arc<Engine>) {
 fn apply_start_with_windows(enabled: bool, start_minimized: bool) -> Result<(), String> {
     let key = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
     let name = "OpenCargoManager";
+    let mut cmd = std::process::Command::new("reg");
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
     if enabled {
         let exe = std::env::current_exe().map_err(map_err)?;
         let val = if start_minimized {
@@ -266,7 +272,7 @@ fn apply_start_with_windows(enabled: bool, start_minimized: bool) -> Result<(), 
         } else {
             format!("\"{}\"", exe.display())
         };
-        let status = std::process::Command::new("reg")
+        let status = cmd
             .args(["add", key, "/v", name, "/t", "REG_SZ", "/d", &val, "/f"])
             .status()
             .map_err(map_err)?;
@@ -274,9 +280,7 @@ fn apply_start_with_windows(enabled: bool, start_minimized: bool) -> Result<(), 
             return Err("Failed to register startup entry in Windows registry.".into());
         }
     } else {
-        let _ = std::process::Command::new("reg")
-            .args(["delete", key, "/v", name, "/f"])
-            .status();
+        let _ = cmd.args(["delete", key, "/v", name, "/f"]).status();
     }
     Ok(())
 }
