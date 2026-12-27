@@ -1,8 +1,15 @@
 <script lang="ts">
   import { fade, scale } from 'svelte/transition';
   import { cubicOut } from 'svelte/easing';
-  import type { CleanEntryResult, CleanPlan, CleanupSummary, Item, ProjectRecord } from '../types';
-  import { formatBytes, relativePath } from '../format';
+  import type {
+    CleanEntryResult,
+    CleanPlan,
+    CleanProgressEvent,
+    CleanupSummary,
+    Item,
+    ProjectRecord,
+  } from '../types';
+  import { formatBytes, relativePath, truncatePathMiddle } from '../format';
   import { focusTrap } from '../focusTrap';
   import { modalBackdropDuration, modalInParams, modalOutParams } from '../motion';
   import SafetyBadge from './SafetyBadge.svelte';
@@ -13,6 +20,7 @@
     projects = [],
     cargoHome = '',
     running = false,
+    progress = null,
     progressEntries = [],
     summary = null,
     onRescueProject,
@@ -23,6 +31,7 @@
     projects?: ProjectRecord[];
     cargoHome?: string;
     running?: boolean;
+    progress?: CleanProgressEvent | null;
     progressEntries?: CleanEntryResult[];
     summary?: CleanupSummary | null;
     onRescueProject?: (project: ProjectRecord) => void;
@@ -76,9 +85,26 @@
     return [...map.values()].sort((a, b) => b.subtotal - a.subtotal);
   });
 
-  const totalItems = $derived(Math.max(1, plan.items.length));
-  const doneCount = $derived(progressEntries.length);
-  const progressPct = $derived(summary ? 100 : Math.min(100, Math.round((doneCount / totalItems) * 100)));
+  const totalItems = $derived(Math.max(1, progress?.totalItems ?? plan.items.length));
+  const doneCount = $derived(progress?.itemsDone ?? progressEntries.length);
+  const deletedBytesSoFar = $derived(
+    progress
+      ? progress.deletedBytes
+      : progressEntries
+          .filter((e) => e.status === 'deleted')
+          .reduce((acc, e) => acc + e.bytes, 0)
+  );
+  const totalBytesGoal = $derived(
+    Math.max(progress?.totalBytes ?? 0, plan.deletableBytes, deletedBytesSoFar)
+  );
+  const progressPct = $derived.by(() => {
+    if (summary) return 100;
+    if (totalBytesGoal > 0) {
+      return Math.min(99, Math.round((deletedBytesSoFar / totalBytesGoal) * 100));
+    }
+    return Math.min(99, Math.round((doneCount / totalItems) * 100));
+  });
+  const deletedFilesCount = $derived(progress?.deletedFiles ?? 0);
 
   function rescueProjectForWarning(itemId: number, path: string): ProjectRecord | null {
     const item = plan.items.find((i) => i.id === itemId);
@@ -152,14 +178,32 @@
     </div>
 
     {#if running}
-      <div class="progress-wrap" role="progressbar" aria-valuemin="0" aria-valuemax={plan.items.length} aria-valuenow={doneCount}>
+      <div
+        class="progress-wrap"
+        role="progressbar"
+        aria-valuemin="0"
+        aria-valuemax={Math.max(totalBytesGoal, 1)}
+        aria-valuenow={Math.min(deletedBytesSoFar, Math.max(totalBytesGoal, 1))}
+      >
         <div class="progress-label small">
-          <span>Deleting items…</span>
-          <span class="num">{doneCount} of {plan.items.length} ({progressPct}%)</span>
+          <span>
+            {isPermanent ? 'Deleting items…' : 'Moving to Recycle Bin…'}
+            {#if deletedFilesCount > 0}
+              <span class="muted"> · {deletedFilesCount.toLocaleString()} files</span>
+            {/if}
+          </span>
+          <span class="num">
+            {formatBytes(deletedBytesSoFar)} of {formatBytes(totalBytesGoal)} ({progressPct}%)
+          </span>
         </div>
         <div class="progress-track">
-          <div class="progress-fill" style="width: {Math.max(progressPct, 4)}%;"></div>
+          <div class="progress-fill" style="width: {Math.max(progressPct, 3)}%;"></div>
         </div>
+        {#if progress?.currentPath}
+          <div class="mono muted tiny progress-path" data-tooltip={progress.currentPath}>
+            {truncatePathMiddle(progress.currentPath, 76)}
+          </div>
+        {/if}
       </div>
     {/if}
 
@@ -335,8 +379,14 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: var(--space-2);
+    gap: var(--space-3);
     font-weight: 500;
+  }
+
+  .progress-path {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .progress-track {

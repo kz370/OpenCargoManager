@@ -238,6 +238,17 @@ impl CleanEntryStatus {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct CleanProgressEvent {
+    pub deleted_bytes: u64,
+    pub total_bytes: u64,
+    pub deleted_files: u64,
+    pub items_done: usize,
+    pub total_items: usize,
+    pub current_path: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct CleanEntryResult {
     pub item_id: u64,
     pub path: PathBuf,

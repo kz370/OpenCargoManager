@@ -1,8 +1,8 @@
 use crate::db::Database;
 use crate::error::{CoreError, Result};
 use crate::model::{
-    ArtifactInfo, CleanEntryResult, CleanEntryStatus, CleanPlan, CleanupSummary, DeleteMode, Item,
-    PlanWarning, RescueResult, Safety,
+    ArtifactInfo, CleanEntryResult, CleanEntryStatus, CleanPlan, CleanProgressEvent,
+    CleanupSummary, DeleteMode, Item, PlanWarning, RescueResult, Safety,
 };
 use crate::safety::{
     canonical_clean, is_cache_in_use, is_path_within, is_reparse_or_symlink,
@@ -204,14 +204,65 @@ pub fn run_plan_with_source<F>(
     scan_roots: &[PathBuf],
     cargo_home: &Path,
     source: &str,
-    mut on_item: F,
+    on_item: F,
 ) -> Result<CleanupSummary>
 where
     F: FnMut(&CleanEntryResult),
 {
+    run_plan_with_progress(db, stored, scan_roots, cargo_home, source, on_item, |_| {})
+}
+
+/// Same as `run_plan_with_source`, streaming throttled byte/file progress via `on_progress`.
+pub fn run_plan_with_progress<F, P>(
+    db: &Database,
+    stored: &StoredPlan,
+    scan_roots: &[PathBuf],
+    cargo_home: &Path,
+    source: &str,
+    mut on_item: F,
+    on_progress: P,
+) -> Result<CleanupSummary>
+where
+    F: FnMut(&CleanEntryResult),
+    P: Fn(&CleanProgressEvent) + Sync,
+{
+    use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+
     let started_at = now_secs();
     let monitor = ProcessMonitor::new();
     let cache_busy = is_cache_in_use(cargo_home, &monitor);
+    let total_bytes = stored.plan.deletable_bytes;
+    let total_items = stored.plan.items.len();
+
+    let bytes_done = AtomicU64::new(0);
+    let files_done = AtomicU64::new(0);
+    let items_done = AtomicUsize::new(0);
+    let last_emit_ms = AtomicU64::new(0);
+
+    let emit_progress = |current_path: &Path, force: bool| {
+        let now_ms = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_millis() as u64)
+            .unwrap_or(0);
+        let prev = last_emit_ms.load(Ordering::Relaxed);
+        if !force && now_ms.saturating_sub(prev) < 120 {
+            return;
+        }
+        if force
+            || last_emit_ms
+                .compare_exchange(prev, now_ms, Ordering::Relaxed, Ordering::Relaxed)
+                .is_ok()
+        {
+            on_progress(&CleanProgressEvent {
+                deleted_bytes: bytes_done.load(Ordering::Relaxed),
+                total_bytes,
+                deleted_files: files_done.load(Ordering::Relaxed),
+                items_done: items_done.load(Ordering::Relaxed),
+                total_items,
+                current_path: current_path.to_string_lossy().to_string(),
+            });
+        }
+    };
 
     let mut entries = Vec::with_capacity(stored.plan.items.len());
     let mut freed_bytes = 0u64;
@@ -291,12 +342,34 @@ where
         }
 
         // Perform deletion using configured mode
+        emit_progress(&real, true);
+        let before_item_bytes = bytes_done.load(Ordering::Relaxed);
         let delete_res = match stored.plan.delete_mode {
-            DeleteMode::Permanent => remove_dir_safe(&real),
+            DeleteMode::Permanent => {
+                remove_dir_safe_with_progress(&real, &bytes_done, &files_done, &|p| {
+                    emit_progress(p, false)
+                })
+            }
             DeleteMode::RecycleBin => {
                 trash::delete(&real).map_err(|e| std::io::Error::other(e.to_string()))
             }
         };
+
+        items_done.fetch_add(1, Ordering::Relaxed);
+        if matches!(delete_res, Ok(())) {
+            let after = bytes_done.load(Ordering::Relaxed);
+            if stored.plan.delete_mode == DeleteMode::RecycleBin {
+                bytes_done.fetch_add(item.bytes, Ordering::Relaxed);
+            } else if after < before_item_bytes.saturating_add(item.bytes) {
+                bytes_done.store(
+                    before_item_bytes
+                        .saturating_add(item.bytes)
+                        .min(total_bytes),
+                    Ordering::Relaxed,
+                );
+            }
+        }
+        emit_progress(&real, true);
 
         match delete_res {
             Ok(()) => {
@@ -373,8 +446,17 @@ fn meta_is_reparse_or_symlink(meta: &fs::Metadata) -> bool {
 /// Safely removes a directory tree in parallel without ever following symlinks or Windows junctions.
 /// Uses a single metadata call per entry and `rayon` for NTFS-friendly parallel deletion of
 /// large Cargo `target/` folders (tens of thousands of tiny files).
-fn remove_dir_safe(root: &Path) -> std::io::Result<()> {
+fn remove_dir_safe_with_progress<P>(
+    root: &Path,
+    bytes_done: &std::sync::atomic::AtomicU64,
+    files_done: &std::sync::atomic::AtomicU64,
+    on_tick: &P,
+) -> std::io::Result<()>
+where
+    P: Fn(&Path) + Sync,
+{
     use rayon::prelude::*;
+    use std::sync::atomic::Ordering;
 
     if is_reparse_or_symlink(root) {
         return Err(std::io::Error::new(
@@ -383,7 +465,7 @@ fn remove_dir_safe(root: &Path) -> std::io::Result<()> {
         ));
     }
 
-    let mut files: Vec<(PathBuf, bool)> = Vec::new();
+    let mut files: Vec<(PathBuf, u64, bool)> = Vec::new();
     let mut subdirs: Vec<PathBuf> = Vec::new();
     let mut link_dirs: Vec<PathBuf> = Vec::new();
 
@@ -400,7 +482,7 @@ fn remove_dir_safe(root: &Path) -> std::io::Result<()> {
             if meta.is_dir() {
                 link_dirs.push(p);
             } else {
-                files.push((p, false));
+                files.push((p, 0, false));
             }
             continue;
         }
@@ -408,7 +490,7 @@ fn remove_dir_safe(root: &Path) -> std::io::Result<()> {
             subdirs.push(p);
         } else {
             let readonly = meta.permissions().readonly();
-            files.push((p, readonly));
+            files.push((p, meta.len(), readonly));
         }
     }
 
@@ -422,7 +504,7 @@ fn remove_dir_safe(root: &Path) -> std::io::Result<()> {
     }
 
     // Delete files in parallel — drastically faster for Cargo's small-file-heavy directories.
-    let file_err: Option<std::io::Error> = files.par_iter().find_map_any(|(p, readonly)| {
+    let file_err: Option<std::io::Error> = files.par_iter().find_map_any(|(p, len, readonly)| {
         #[cfg(windows)]
         if *readonly {
             if let Ok(meta) = fs::symlink_metadata(p) {
@@ -436,7 +518,12 @@ fn remove_dir_safe(root: &Path) -> std::io::Result<()> {
         let _ = readonly;
 
         match fs::remove_file(p) {
-            Ok(()) => None,
+            Ok(()) => {
+                bytes_done.fetch_add(*len, Ordering::Relaxed);
+                files_done.fetch_add(1, Ordering::Relaxed);
+                on_tick(root);
+                None
+            }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
             Err(e) => Some(e),
         }
@@ -448,7 +535,7 @@ fn remove_dir_safe(root: &Path) -> std::io::Result<()> {
     // Recurse into real subdirectories in parallel.
     let dir_err: Option<std::io::Error> = subdirs
         .par_iter()
-        .find_map_any(|d| remove_dir_safe(d).err());
+        .find_map_any(|d| remove_dir_safe_with_progress(d, bytes_done, files_done, on_tick).err());
     if let Some(e) = dir_err {
         return Err(e);
     }

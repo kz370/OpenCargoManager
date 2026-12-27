@@ -6,6 +6,7 @@
     AutoCleanConfig,
     CleanEntryResult,
     CleanPlan,
+    CleanProgressEvent,
     CleanupHistoryRecord,
     CleanupSummary,
     DeleteMode,
@@ -138,6 +139,7 @@
 
   let activePlan = $state<CleanPlan | null>(null);
   let cleanRunning = $state(false);
+  let cleanProgress = $state<CleanProgressEvent | null>(null);
   let cleanEntries = $state<CleanEntryResult[]>([]);
   let cleanSummary = $state<CleanupSummary | null>(null);
   let rescueProject = $state<ProjectRecord | null>(null);
@@ -364,11 +366,15 @@
             setBanner(null);
           }
         }),
+        api.onCleanProgress((prog) => {
+          cleanProgress = prog;
+        }),
         api.onCleanItem((entry) => {
           cleanEntries = [...cleanEntries, entry];
         }),
         api.onCleanDone(async (summary) => {
           cleanRunning = false;
+          cleanProgress = null;
           cleanSummary = summary;
           selectedItemIds = new Set();
           await refreshData();
@@ -711,18 +717,21 @@
 
   async function confirmPlan(planId: number) {
     cleanRunning = true;
+    cleanProgress = null;
     cleanEntries = [];
     cleanSummary = null;
     try {
       await api.runPlan(planId);
     } catch (err) {
       cleanRunning = false;
+      cleanProgress = null;
       setBanner({ tone: 'error', text: String(err) });
     }
   }
 
   function closePlanDialog() {
     activePlan = null;
+    cleanProgress = null;
     cleanEntries = [];
     cleanSummary = null;
     cleanRunning = false;
@@ -1006,6 +1015,7 @@
       {projects}
       cargoHome={settings.cargoHome}
       running={cleanRunning}
+      progress={cleanProgress}
       progressEntries={cleanEntries}
       summary={cleanSummary}
       onRescueProject={(proj) => (rescueProject = proj)}

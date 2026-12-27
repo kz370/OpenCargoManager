@@ -8,6 +8,7 @@ import type {
   AutoCleanRunResult,
   CleanEntryResult,
   CleanPlan,
+  CleanProgressEvent,
   CleanupHistoryRecord,
   CleanupSummary,
   DebugProfileApplyResult,
@@ -137,6 +138,8 @@ export const api = {
     listen<ProjectRecord>('scan:item', (ev) => cb(ev.payload)),
   onScanDone: (cb: (e: ScanDoneEvent) => void): Promise<UnlistenFn> =>
     listen<ScanDoneEvent>('scan:done', (ev) => cb(ev.payload)),
+  onCleanProgress: (cb: (e: CleanProgressEvent) => void): Promise<UnlistenFn> =>
+    listen<CleanProgressEvent>('clean:progress', (ev) => cb(ev.payload)),
   onCleanItem: (cb: (e: CleanEntryResult) => void): Promise<UnlistenFn> =>
     listen<CleanEntryResult>('clean:item', (ev) => cb(ev.payload)),
   onCleanDone: (cb: (s: CleanupSummary) => void): Promise<UnlistenFn> =>

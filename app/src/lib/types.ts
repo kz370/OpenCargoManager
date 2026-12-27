@@ -91,6 +91,15 @@ export interface CleanPlan {
   createdAt: number;
 }
 
+export interface CleanProgressEvent {
+  deletedBytes: number;
+  totalBytes: number;
+  deletedFiles: number;
+  itemsDone: number;
+  totalItems: number;
+  currentPath: string;
+}
+
 export interface CleanEntryResult {
   itemId: number;
   path: string;

@@ -65,7 +65,7 @@
 | `list_toolchains` | — | `ToolchainInfo[]` | Via `rustup` |
 | `get_breakdown` | `{ includeToolchains?: boolean }` | `DiskUsageBreakdown` | Powers disk strip |
 | `build_plan` | `{ itemIds: number[] }` | `CleanPlan` | UI never sends raw paths |
-| `run_plan` | `{ planId: number }` | `void` | Re-checks safety rules before deleting; streams `clean:item` / `clean:done` |
+| `run_plan` | `{ planId: number }` | `void` | Re-checks safety rules before deleting; streams `clean:progress` / `clean:item` / `clean:done` |
 | `rescue_artifacts` | `{ projectId: number, dest: string }` | `RescueResult` | Copies `.exe`, `.msi`, `.dmg`, `.AppImage` without overwriting |
 | `list_cleanup_history` | — | `CleanupHistoryRecord[]` | Includes `source` (`"manual"` \| `"automatic"`) |
 
@@ -73,6 +73,7 @@
 - `scan:progress` (`ScanProgressEvent`)
 - `scan:item` (`ProjectRecord`) — streamed during scans and watcher refreshes
 - `scan:done` (`ScanDoneEvent`)
+- `clean:progress` (`CleanProgressEvent`) — throttled live byte/file progress during deletion
 - `clean:item` (`CleanEntryResult`)
 - `clean:done` (`CleanupSummary`)
 - `watch:updated` (`void`) — emitted after debounced watcher or scheduler updates

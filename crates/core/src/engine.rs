@@ -1,7 +1,7 @@
 use crate::cache::{resolve_cargo_home, resolve_rustup_home, scan_cargo_cache};
 use crate::cleaner::{
     build_plan, compute_default_rescue_dest, dir_size_bytes, effective_rescue_base_dir,
-    rescue_artifacts_structured, run_plan_with_source, StoredPlan,
+    rescue_artifacts_structured, run_plan_with_progress, StoredPlan,
 };
 use crate::db::Database;
 use crate::discovery::{discover_targets_with_config, scan_and_size_targets};
@@ -872,7 +872,7 @@ impl Engine {
     where
         F: FnMut(&CleanEntryResult),
     {
-        self.run_plan_with_source(plan_id, "manual", on_item)
+        self.run_plan_with_progress(plan_id, "manual", on_item, |_| {})
     }
 
     pub fn run_plan_with_source<F>(
@@ -883,6 +883,20 @@ impl Engine {
     ) -> Result<CleanupSummary>
     where
         F: FnMut(&CleanEntryResult),
+    {
+        self.run_plan_with_progress(plan_id, source, on_item, |_| {})
+    }
+
+    pub fn run_plan_with_progress<F, P>(
+        &self,
+        plan_id: u64,
+        source: &str,
+        on_item: F,
+        on_progress: P,
+    ) -> Result<CleanupSummary>
+    where
+        F: FnMut(&CleanEntryResult),
+        P: Fn(&crate::model::CleanProgressEvent) + Sync,
     {
         let stored = self
             .plans
@@ -910,8 +924,15 @@ impl Engine {
             }
             list
         };
-        let summary =
-            run_plan_with_source(&self.db, &stored, &roots, &self.cargo_home, source, on_item)?;
+        let summary = run_plan_with_progress(
+            &self.db,
+            &stored,
+            &roots,
+            &self.cargo_home,
+            source,
+            on_item,
+            on_progress,
+        )?;
 
         // Immediately recalculate affected projects (and drop deleted orphans) so UI sizes
         // update right when cleanup finishes without requiring a manual refresh or scan.

@@ -1380,9 +1380,17 @@ fn run_plan(app: AppHandle, state: State<'_, AppState>, plan_id: u64) -> Result<
     let engine = Arc::clone(&state.engine);
     std::thread::spawn(move || {
         let app_item = app.clone();
-        let res = engine.run_plan(plan_id, move |entry| {
-            let _ = app_item.emit("clean:item", entry);
-        });
+        let app_prog = app.clone();
+        let res = engine.run_plan_with_progress(
+            plan_id,
+            "manual",
+            move |entry| {
+                let _ = app_item.emit("clean:item", entry);
+            },
+            move |prog| {
+                let _ = app_prog.emit("clean:progress", prog);
+            },
+        );
         match res {
             Ok(summary) => {
                 let _ = app.emit("clean:done", summary);
