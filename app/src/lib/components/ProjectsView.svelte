@@ -865,18 +865,22 @@
                   <td class="col-name">
                     <div class="name-line">
                       <span class="proj-name" data-tooltip={proj.name}>{proj.name}</span>
-                      {#if proj.isTauri}<span class="tag">Tauri</span>{/if}
-                      {#if proj.isWorkspace}<span class="tag">WS</span>{/if}
-                      {#if proj.isOrphan}<span class="tag">Orphan</span>{/if}
-                      {#if settingsFor(proj)?.neverClean}<span class="tag tag-accent">Pinned</span>{/if}
-                      {#if proj.sharedProjects.length > 1}
-                        <span class="tag" data-tooltip="Shared across {proj.sharedProjects.length} projects">
-                          Shared ({proj.sharedProjects.length})
-                        </span>
-                      {/if}
-                      {#if proj.artifacts.length > 0}
-                        <span class="tag" data-tooltip="{proj.artifacts.length} rescuable artifact(s)">
-                          {proj.artifacts.length} pkg
+                      {#if proj.isTauri || proj.isWorkspace || proj.isOrphan || settingsFor(proj)?.neverClean || proj.sharedProjects.length > 1 || proj.artifacts.length > 0}
+                        <span class="tag-group">
+                          {#if proj.isTauri}<span class="tag tag-tauri" data-tooltip="Tauri desktop app">Tauri</span>{/if}
+                          {#if proj.isWorkspace}<span class="tag tag-ws" data-tooltip="Cargo workspace">WS</span>{/if}
+                          {#if proj.isOrphan}<span class="tag tag-orphan" data-tooltip="Orphaned build output (no Cargo.toml)">Orphan</span>{/if}
+                          {#if settingsFor(proj)?.neverClean}<span class="tag tag-pinned" data-tooltip="Pinned as never clean">Pinned</span>{/if}
+                          {#if proj.sharedProjects.length > 1}
+                            <span class="tag tag-shared" data-tooltip="Shared across {proj.sharedProjects.length} projects">
+                              Shared ({proj.sharedProjects.length})
+                            </span>
+                          {/if}
+                          {#if proj.artifacts.length > 0}
+                            <span class="tag tag-pkg" data-tooltip="{proj.artifacts.length} rescuable artifact(s)">
+                              {proj.artifacts.length} pkg
+                            </span>
+                          {/if}
                         </span>
                       {/if}
                     </div>
@@ -918,18 +922,22 @@
                 <td class="col-name">
                   <div class="name-line">
                     <span class="proj-name" data-tooltip={proj.name}>{proj.name}</span>
-                    {#if proj.isTauri}<span class="tag">Tauri</span>{/if}
-                    {#if proj.isWorkspace}<span class="tag">WS</span>{/if}
-                    {#if proj.isOrphan}<span class="tag">Orphan</span>{/if}
-                    {#if settingsFor(proj)?.neverClean}<span class="tag tag-accent">Pinned</span>{/if}
-                    {#if proj.sharedProjects.length > 1}
-                      <span class="tag" data-tooltip="Shared across {proj.sharedProjects.length} projects">
-                        Shared ({proj.sharedProjects.length})
-                      </span>
-                    {/if}
-                    {#if proj.artifacts.length > 0}
-                      <span class="tag" data-tooltip="{proj.artifacts.length} rescuable artifact(s)">
-                        {proj.artifacts.length} pkg
+                    {#if proj.isTauri || proj.isWorkspace || proj.isOrphan || settingsFor(proj)?.neverClean || proj.sharedProjects.length > 1 || proj.artifacts.length > 0}
+                      <span class="tag-group">
+                        {#if proj.isTauri}<span class="tag tag-tauri" data-tooltip="Tauri desktop app">Tauri</span>{/if}
+                        {#if proj.isWorkspace}<span class="tag tag-ws" data-tooltip="Cargo workspace">WS</span>{/if}
+                        {#if proj.isOrphan}<span class="tag tag-orphan" data-tooltip="Orphaned build output (no Cargo.toml)">Orphan</span>{/if}
+                        {#if settingsFor(proj)?.neverClean}<span class="tag tag-pinned" data-tooltip="Pinned as never clean">Pinned</span>{/if}
+                        {#if proj.sharedProjects.length > 1}
+                          <span class="tag tag-shared" data-tooltip="Shared across {proj.sharedProjects.length} projects">
+                            Shared ({proj.sharedProjects.length})
+                          </span>
+                        {/if}
+                        {#if proj.artifacts.length > 0}
+                          <span class="tag tag-pkg" data-tooltip="{proj.artifacts.length} rescuable artifact(s)">
+                            {proj.artifacts.length} pkg
+                          </span>
+                        {/if}
                       </span>
                     {/if}
                   </div>
@@ -1871,7 +1879,7 @@
   .name-line {
     display: flex;
     align-items: center;
-    gap: 5px 6px;
+    gap: 5px 8px;
     flex-wrap: wrap;
     min-width: 0;
   }
@@ -1883,11 +1891,12 @@
   }
 
   .proj-path {
+    margin-top: 4px;
     font-size: var(--text-xs);
     word-break: break-word;
     overflow-wrap: anywhere;
     white-space: normal;
-    line-height: 1.35;
+    line-height: 1.45;
   }
 
   .col-size {

@@ -120,9 +120,13 @@
           inUse={project.inUse}
           clean={!project.hasTarget && project.totalBytes === 0 && project.items.length === 0}
         />
-        {#if project.isTauri}<span class="tag">Tauri</span>{/if}
-        {#if project.isWorkspace}<span class="tag">Workspace</span>{/if}
-        {#if project.isOrphan}<span class="tag">Orphaned</span>{/if}
+        {#if project.isTauri || project.isWorkspace || project.isOrphan}
+          <span class="tag-group">
+            {#if project.isTauri}<span class="tag tag-tauri" data-tooltip="Tauri desktop app">Tauri</span>{/if}
+            {#if project.isWorkspace}<span class="tag tag-ws" data-tooltip="Cargo workspace">Workspace</span>{/if}
+            {#if project.isOrphan}<span class="tag tag-orphan" data-tooltip="Orphaned build output (no Cargo.toml)">Orphaned</span>{/if}
+          </span>
+        {/if}
       </div>
       <div class="meta muted">Last modified {formatRelativeTime(project.lastModified)}</div>
       {#if !project.isOrphan && onOpenDebugProfile}
