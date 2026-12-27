@@ -13,12 +13,14 @@
   import { formatBytes } from '../format';
   import Icon from './Icon.svelte';
   import Toggle from './Toggle.svelte';
+  import Select from './Select.svelte';
 
   let {
     settings,
     roots,
     exclusions,
     editors = [],
+    rescueVersion = 0,
     onAddRoot,
     onRemoveRoot,
     onToggleRoot,
@@ -43,6 +45,7 @@
     roots: ScanRoot[];
     exclusions: Exclusion[];
     editors?: EditorEntry[];
+    rescueVersion?: number;
     onAddRoot: (path: string) => Promise<void>;
     onRemoveRoot: (id: number) => Promise<void>;
     onToggleRoot: (id: number, enabled: boolean) => Promise<void>;
@@ -158,6 +161,15 @@
         appInfo = info;
       })
       .catch(() => {});
+  });
+
+  // Re-measure rescue folder only when rescueVersion changes (after rescue or folder edit).
+  let seenRescueVersion = 0;
+  $effect(() => {
+    if (rescueVersion !== seenRescueVersion) {
+      seenRescueVersion = rescueVersion;
+      void refreshRescueInfo();
+    }
   });
 
   async function pickDataDir() {
@@ -342,8 +354,9 @@
       <div class="error" role="alert">{error}</div>
     {/if}
 
+  <div class="sheet">
   {#if activeTab === 'general'}
-  <section class="card section">
+  <section class="section">
     <div class="section-head">
       <div>
         <h2>Appearance</h2>
@@ -384,7 +397,7 @@
     </div>
   </section>
 
-  <section class="card section">
+  <section class="section">
     <div class="section-head">
       <div>
         <h2>Deletion method</h2>
@@ -392,18 +405,19 @@
           Permanent deletion frees gigabytes immediately. Moving huge targets to the Recycle Bin frees no space until emptied.
         </p>
       </div>
-      <select
-        class="select"
+      <Select
         value={settings.deleteMode}
-        onchange={(e) => onChangeDeleteMode((e.currentTarget as HTMLSelectElement).value as DeleteMode)}
-      >
-        <option value="permanent">Permanent delete (default)</option>
-        <option value="recycleBin">Move to Recycle Bin</option>
-      </select>
+        ariaLabel="Deletion method"
+        options={[
+          { value: 'permanent', label: 'Permanent delete (default)' },
+          { value: 'recycleBin', label: 'Move to Recycle Bin' },
+        ]}
+        onchange={(v) => onChangeDeleteMode(v as DeleteMode)}
+      />
     </div>
   </section>
 
-  <section class="card section">
+  <section class="section">
     <div class="section-head">
       <div>
         <h2>Auto-watch folders</h2>
@@ -422,7 +436,7 @@
     </div>
   </section>
 
-  <section class="card section">
+  <section class="section">
     <div class="section-head">
       <div>
         <h2>Start with Windows</h2>
@@ -453,7 +467,7 @@
     </div>
   </section>
 
-  <section class="card section">
+  <section class="section">
     <div class="section-head">
       <div>
         <h2>System tray</h2>
@@ -478,7 +492,7 @@
   {/if}
 
   {#if activeTab === 'folders'}
-  <section class="card section">
+  <section class="section">
     <div class="section-head">
       <div>
         <h2>Scan roots</h2>
@@ -541,7 +555,7 @@
     {/if}
   </section>
 
-  <section class="card section">
+  <section class="section">
     <div class="section-head">
       <div>
         <h2>Exclusions</h2>
@@ -582,7 +596,7 @@
     {/if}
   </section>
 
-  <section class="card section">
+  <section class="section">
     <div class="section-head">
       <div>
         <h2>Data &amp; rescue folders</h2>
@@ -623,15 +637,15 @@
         <h3 style="margin: 0; font-size: var(--text-base); font-weight: 600;">Default rescue destination</h3>
         <p class="muted">Orphaned target folders always use the base folder.</p>
       </div>
-      <select
-        class="select"
+      <Select
         value={settings.rescueMode}
-        aria-label="Default rescue destination mode"
-        onchange={(e) => void changeRescueMode((e.currentTarget as HTMLSelectElement).value as 'base' | 'inProject')}
-      >
-        <option value="base">Base folder (&lt;base&gt;\&lt;project&gt;\&lt;date&gt;\)</option>
-        <option value="inProject">Inside project (&lt;project&gt;\rescue-artifacts)</option>
-      </select>
+        ariaLabel="Default rescue destination mode"
+        options={[
+          { value: 'base', label: 'Base folder (<base>\\<project>\\<date>\\)' },
+          { value: 'inProject', label: 'Inside project (<project>\\rescue-artifacts)' },
+        ]}
+        onchange={(v) => void changeRescueMode(v as 'base' | 'inProject')}
+      />
     </div>
 
     {#if settings.rescueMode === 'inProject'}
@@ -663,7 +677,7 @@
     {/if}
   </section>
 
-  <section class="card section">
+  <section class="section">
     <h2>Detected environments</h2>
     <div class="env-grid">
       <div>
@@ -679,7 +693,7 @@
   {/if}
 
   {#if activeTab === 'editors'}
-  <section class="card section">
+  <section class="section">
     <div class="section-head">
       <div>
         <h2>Editors (right-click menu)</h2>
@@ -764,7 +778,7 @@
     </div>
   </section>
 
-  <section class="card section">
+  <section class="section">
     <div class="section-head">
       <div>
         <h2>Reduce debug size (all projects)</h2>
@@ -783,7 +797,7 @@
   {/if}
 
   {#if activeTab === 'about'}
-  <section class="card section">
+  <section class="section">
     <div class="section-head">
       <div>
         <h2>Updates</h2>
@@ -861,7 +875,7 @@
     </div>
   </section>
 
-  <section class="card section">
+  <section class="section">
     <div class="section-head">
       <div>
         <h2>About</h2>
@@ -923,6 +937,7 @@
     </div>
   </section>
   {/if}
+  </div>
     </div>
   </div>
 </div>

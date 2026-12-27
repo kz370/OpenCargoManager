@@ -79,12 +79,21 @@
     }
     return 'overview';
   }
-  let activeTab = $state<NavTab>(loadSavedTab());
+  const initialTab = loadSavedTab();
+  let activeTab = $state<NavTab>(initialTab);
+  let visitedTabs = $state<Set<NavTab>>(new Set([initialTab]));
+  let rulesVersion = $state(0);
+  let rescueVersion = $state(0);
   $effect(() => {
     try {
       localStorage.setItem('ocm-active-tab', activeTab);
     } catch {
       // Ignore storage errors
+    }
+    if (!visitedTabs.has(activeTab)) {
+      const next = new Set(visitedTabs);
+      next.add(activeTab);
+      visitedTabs = next;
     }
   });
   let windowWidth = $state(typeof window !== 'undefined' ? window.innerWidth : 1160);
@@ -122,13 +131,48 @@
   let cacheItems = $state<Item[]>([]);
   let toolchains = $state<ToolchainInfo[]>([]);
   let history = $state<CleanupHistoryRecord[]>([]);
-  let breakdown = $state<DiskUsageBreakdown>({
-    totalBytes: 0,
-    buildOutputBytes: 0,
-    registryBytes: 0,
-    gitBytes: 0,
-    toolchainBytes: 0,
-    safeBytes: 0,
+
+  // Always derive breakdown from live projects, cacheItems, and toolchains so Overview
+  // and the top bar update in the exact same frame after clean, scan, cache, or watcher events.
+  const breakdown = $derived.by<DiskUsageBreakdown>(() => {
+    let buildOutputBytes = 0;
+    let registryBytes = 0;
+    let gitBytes = 0;
+    let safeBytes = 0;
+
+    for (const p of projects) {
+      buildOutputBytes += p.totalBytes;
+      for (const item of p.items) {
+        if (item.safety === 'safe' && !item.inUse) {
+          safeBytes += item.bytes;
+        }
+      }
+    }
+
+    for (const item of cacheItems) {
+      if (
+        item.kind === 'registryIndex' ||
+        item.kind === 'registryCache' ||
+        item.kind === 'registrySrc'
+      ) {
+        registryBytes += item.bytes;
+      } else if (item.kind === 'gitDb' || item.kind === 'gitCheckout') {
+        gitBytes += item.bytes;
+      }
+      if (item.safety === 'safe' && !item.inUse) {
+        safeBytes += item.bytes;
+      }
+    }
+
+    const toolchainBytes = toolchains.reduce((sum, t) => sum + (t.bytes ?? 0), 0);
+    return {
+      totalBytes: buildOutputBytes + registryBytes + gitBytes + toolchainBytes,
+      buildOutputBytes,
+      registryBytes,
+      gitBytes,
+      toolchainBytes,
+      safeBytes,
+    };
   });
 
   let scanning = $state(false);
@@ -242,7 +286,7 @@
   }
 
   async function refreshData() {
-    const [p, c, h, b, ps, ls] = await Promise.all([
+    const [p, c, h, ps, ls] = await Promise.all([
       api.listProjects({
         sortBy: 'size',
         sortDesc: true,
@@ -252,7 +296,6 @@
       }),
       api.listCacheItems(),
       api.listCleanupHistory(),
-      api.getBreakdown(false),
       api.listProjectSettings(),
       api.getLastScanAt(),
     ]);
@@ -262,12 +305,6 @@
     history = h;
     projectSettingsList = ps;
     lastScanAt = ls;
-    const tcBytes = toolchains.reduce((sum, t) => sum + (t.bytes ?? 0), 0);
-    breakdown = {
-      ...b,
-      toolchainBytes: tcBytes,
-      totalBytes: b.buildOutputBytes + b.registryBytes + b.gitBytes + tcBytes,
-    };
     if (activeProjectId !== null && !projects.some((x) => x.id === activeProjectId)) {
       activeProjectId = null;
     }
@@ -276,12 +313,6 @@
   async function loadToolchainsAsync() {
     try {
       toolchains = await api.listToolchains();
-      const tcBytes = toolchains.reduce((sum, t) => sum + (t.bytes ?? 0), 0);
-      breakdown = {
-        ...breakdown,
-        toolchainBytes: tcBytes,
-        totalBytes: breakdown.buildOutputBytes + breakdown.registryBytes + breakdown.gitBytes + tcBytes,
-      };
     } catch {
       // rustup may not be installed
     }
@@ -349,6 +380,7 @@
           flushPendingScanItems();
           // Preserve selectedItemIds, sort, filter, scroll position, and open detail panel!
           await refreshData();
+          rulesVersion += 1;
           // Drop only IDs that genuinely no longer exist after a completed scan.
           if (!ev.cancelled) {
             const validIds = new Set<number>();
@@ -377,7 +409,16 @@
           cleanProgress = null;
           cleanSummary = summary;
           selectedItemIds = new Set();
-          await refreshData();
+          try {
+            await refreshData();
+            rulesVersion += 1;
+          } catch (err) {
+            setBanner({
+              tone: 'error',
+              text: `Failed to refresh view after cleanup: ${String(err)}`,
+            });
+          }
+          scheduleRefreshData(400);
         }),
         api.onWatchUpdated(() => {
           scheduleRefreshData(600);
@@ -730,11 +771,15 @@
   }
 
   function closePlanDialog() {
+    const hadSummary = cleanSummary !== null;
     activePlan = null;
     cleanProgress = null;
     cleanEntries = [];
     cleanSummary = null;
     cleanRunning = false;
+    if (hadSummary) {
+      void refreshData();
+    }
   }
 
   function openProject(proj: ProjectRecord) {
@@ -877,114 +922,136 @@
       </header>
 
       <main class="content">
-        {#if activeTab === 'overview'}
-          <OverviewView
-            {breakdown}
-            {projects}
-            {cacheItems}
-            onAddFolder={addRootAndScan}
-            onFreeSpace={selectSafeItemsAndPreview}
-            onOpenProject={openProject}
-            onGoSettings={() => (activeTab = 'settings')}
-          />
-        {:else if activeTab === 'projects'}
-          <div class="projects-layout">
-            <ProjectsView
+        {#if visitedTabs.has('overview')}
+          <div class="tab-pane" hidden={activeTab !== 'overview'}>
+            <OverviewView
+              {breakdown}
               {projects}
-              {projectSettingsList}
-              {editors}
-              {selectedItemIds}
-              {activeProjectId}
-              {scanning}
-              bind:query={projectsQuery}
-              bind:safetyFilter={projectsSafetyFilter}
-              bind:typeFilter={projectsTypeFilter}
-              bind:hideInUse={projectsHideInUse}
-              bind:hideClean={projectsHideClean}
-              bind:sortBy={projectsSortBy}
-              bind:sortDesc={projectsSortDesc}
-              bind:scrollTop={projectsScrollTop}
-              bind:searchInputEl
-              onSelectProject={(p) => {
-                activeProjectId = p.id;
-                detailOpen = true;
-              }}
-              onToggleProject={toggleProject}
-              onSaveProjectSettings={saveProjectSettings}
-              onRefreshProject={refreshSingleProject}
-              onOpenFolder={openFolderPath}
-              onOpenTerminal={openTerminalPath}
-              onRunCommand={runProjectCommand}
-              onOpenEditor={openEditorPath}
-              onQuickCleanIncremental={previewSpecificItems}
-              onRescue={(p) => (rescueProject = p)}
-              onManageEditors={() => (activeTab = 'settings')}
+              {cacheItems}
+              onAddFolder={addRootAndScan}
+              onFreeSpace={selectSafeItemsAndPreview}
+              onOpenProject={openProject}
+              onGoSettings={() => (activeTab = 'settings')}
             />
-            {#if detailOpen && activeProject}
-              <DetailPanel
-                project={activeProject}
-                projectSettings={activeProjectSettings}
-                {selectedItemIds}
-                drawer={compact}
-                onToggleItem={toggleItem}
-                onSaveProjectSettings={saveProjectSettings}
-                onRescue={(p) => (rescueProject = p)}
-                onOpenDebugProfile={(p) =>
-                  (debugProfileTarget = { projectId: p.id, title: `${p.name} (workspace root Cargo.toml)` })}
-                onClose={() => {
-                  detailOpen = false;
-                  activeProjectId = null;
-                }}
-              />
-            {/if}
           </div>
-        {:else if activeTab === 'cache'}
-          <CacheView
-            items={cacheItems}
-            cargoHome={settings.cargoHome}
-            {selectedItemIds}
-            onToggleItem={toggleItem}
-          />
-        {:else if activeTab === 'rules'}
-          <RulesView
-            config={settings.autoClean}
-            onSaveConfig={saveAutoCleanConfig}
-            onPreviewItemIds={previewSpecificItems}
-          />
-        {:else if activeTab === 'tools'}
-          <ToolsView {toolchains} rustupHome={settings.rustupHome} />
-        {:else if activeTab === 'history'}
-          <HistoryView {history} />
-        {:else if activeTab === 'settings'}
-          <SettingsView
-            {settings}
-            {roots}
-            {exclusions}
-            {editors}
-            onAddRoot={addRoot}
-            onRemoveRoot={removeRoot}
-            onToggleRoot={toggleRoot}
-            onScanRoot={scanSingleRoot}
-            onAddExclusion={addExclusion}
-            onRemoveExclusion={removeExclusion}
-            onSaveEditors={saveEditorsList}
-            onRedetectEditors={redetectEditors}
-            onChangeTheme={changeTheme}
-            onChangeDeleteMode={changeDeleteMode}
-            onChangeCloseToTray={changeCloseToTray}
-            onChangeAutoWatch={changeAutoWatch}
-            onChangeStartWithWindows={changeStartWithWindows}
-            onChangeStartMinimized={changeStartMinimized}
-            onSaveDataDir={saveDataDir}
-            onSaveRescueSettings={saveRescueSettings}
-            onOpenGlobalDebugProfile={() =>
-              (debugProfileTarget = {
-                projectId: null,
-                title: 'All projects (CARGO_HOME/config.toml)',
-              })}
-            onOpenFolder={openFolderPath}
-            onQuitApp={quitApp}
-          />
+        {/if}
+        {#if visitedTabs.has('projects')}
+          <div class="tab-pane" hidden={activeTab !== 'projects'}>
+            <div class="projects-layout">
+              <ProjectsView
+                {projects}
+                {projectSettingsList}
+                {editors}
+                {selectedItemIds}
+                {activeProjectId}
+                {scanning}
+                bind:query={projectsQuery}
+                bind:safetyFilter={projectsSafetyFilter}
+                bind:typeFilter={projectsTypeFilter}
+                bind:hideInUse={projectsHideInUse}
+                bind:hideClean={projectsHideClean}
+                bind:sortBy={projectsSortBy}
+                bind:sortDesc={projectsSortDesc}
+                bind:scrollTop={projectsScrollTop}
+                bind:searchInputEl
+                onSelectProject={(p) => {
+                  activeProjectId = p.id;
+                  detailOpen = true;
+                }}
+                onToggleProject={toggleProject}
+                onSaveProjectSettings={saveProjectSettings}
+                onRefreshProject={refreshSingleProject}
+                onOpenFolder={openFolderPath}
+                onOpenTerminal={openTerminalPath}
+                onRunCommand={runProjectCommand}
+                onOpenEditor={openEditorPath}
+                onQuickCleanIncremental={previewSpecificItems}
+                onRescue={(p) => (rescueProject = p)}
+                onManageEditors={() => (activeTab = 'settings')}
+              />
+              {#if detailOpen && activeProject}
+                <DetailPanel
+                  project={activeProject}
+                  projectSettings={activeProjectSettings}
+                  {selectedItemIds}
+                  drawer={compact}
+                  onToggleItem={toggleItem}
+                  onSaveProjectSettings={saveProjectSettings}
+                  onRescue={(p) => (rescueProject = p)}
+                  onOpenDebugProfile={(p) =>
+                    (debugProfileTarget = { projectId: p.id, title: `${p.name} (workspace root Cargo.toml)` })}
+                  onClose={() => {
+                    detailOpen = false;
+                    activeProjectId = null;
+                  }}
+                />
+              {/if}
+            </div>
+          </div>
+        {/if}
+        {#if visitedTabs.has('cache')}
+          <div class="tab-pane" hidden={activeTab !== 'cache'}>
+            <CacheView
+              items={cacheItems}
+              cargoHome={settings.cargoHome}
+              {selectedItemIds}
+              onToggleItem={toggleItem}
+            />
+          </div>
+        {/if}
+        {#if visitedTabs.has('rules')}
+          <div class="tab-pane" hidden={activeTab !== 'rules'}>
+            <RulesView
+              config={settings.autoClean}
+              invalidateVersion={rulesVersion}
+              onSaveConfig={saveAutoCleanConfig}
+              onPreviewItemIds={previewSpecificItems}
+            />
+          </div>
+        {/if}
+        {#if visitedTabs.has('tools')}
+          <div class="tab-pane" hidden={activeTab !== 'tools'}>
+            <ToolsView {toolchains} rustupHome={settings.rustupHome} />
+          </div>
+        {/if}
+        {#if visitedTabs.has('history')}
+          <div class="tab-pane" hidden={activeTab !== 'history'}>
+            <HistoryView {history} />
+          </div>
+        {/if}
+        {#if visitedTabs.has('settings')}
+          <div class="tab-pane" hidden={activeTab !== 'settings'}>
+            <SettingsView
+              {settings}
+              {roots}
+              {exclusions}
+              {editors}
+              rescueVersion={rescueVersion}
+              onAddRoot={addRoot}
+              onRemoveRoot={removeRoot}
+              onToggleRoot={toggleRoot}
+              onScanRoot={scanSingleRoot}
+              onAddExclusion={addExclusion}
+              onRemoveExclusion={removeExclusion}
+              onSaveEditors={saveEditorsList}
+              onRedetectEditors={redetectEditors}
+              onChangeTheme={changeTheme}
+              onChangeDeleteMode={changeDeleteMode}
+              onChangeCloseToTray={changeCloseToTray}
+              onChangeAutoWatch={changeAutoWatch}
+              onChangeStartWithWindows={changeStartWithWindows}
+              onChangeStartMinimized={changeStartMinimized}
+              onSaveDataDir={saveDataDir}
+              onSaveRescueSettings={saveRescueSettings}
+              onOpenGlobalDebugProfile={() =>
+                (debugProfileTarget = {
+                  projectId: null,
+                  title: 'All projects (CARGO_HOME/config.toml)',
+                })}
+              onOpenFolder={openFolderPath}
+              onQuitApp={quitApp}
+            />
+          </div>
         {/if}
       </main>
 
@@ -1025,7 +1092,13 @@
   {/if}
 
   {#if rescueProject}
-    <RescueDialog project={rescueProject} onClose={() => (rescueProject = null)} />
+    <RescueDialog
+      project={rescueProject}
+      onClose={() => {
+        rescueProject = null;
+        rescueVersion += 1;
+      }}
+    />
   {/if}
 
   {#if debugProfileTarget}
@@ -1212,6 +1285,16 @@
     flex: 1;
     min-height: 0;
     overflow: hidden;
+  }
+
+  .tab-pane {
+    height: 100%;
+    width: 100%;
+    overflow: hidden;
+  }
+
+  .tab-pane[hidden] {
+    display: none;
   }
 
   .projects-layout {

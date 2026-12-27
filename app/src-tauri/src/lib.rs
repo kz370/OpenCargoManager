@@ -1393,6 +1393,7 @@ fn run_plan(app: AppHandle, state: State<'_, AppState>, plan_id: u64) -> Result<
         );
         match res {
             Ok(summary) => {
+                let _ = app.emit("cache:updated", ());
                 let _ = app.emit("clean:done", summary);
             }
             Err(err) => {

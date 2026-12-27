@@ -561,3 +561,41 @@ fn run_auto_clean_records_automatic_history_and_preserves_outside_files() {
         .exists());
     assert!(proj.join("target").join("release").exists());
 }
+
+#[test]
+fn breakdown_updates_immediately_after_clean() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("workspace");
+    let proj = root.join("demo-proj");
+    fs::create_dir_all(&proj).unwrap();
+    fs::write(
+        proj.join("Cargo.toml"),
+        "[package]\nname=\"demo-proj\"\nversion=\"0.1.0\"\n",
+    )
+    .unwrap();
+    make_target(&proj.join("target"), 2000, 1000, 1000);
+
+    let db = Database::open_in_memory().unwrap();
+    let engine = Engine::open_with_homes(db, tmp.path().join("ch"), tmp.path().join("ru"));
+    engine.add_scan_root(&root).unwrap();
+    engine.run_scan(None, |_| {}, |_| {}).unwrap();
+
+    let before = engine.get_breakdown(false).unwrap();
+    assert!(before.total_bytes > 0);
+    assert!(before.safe_bytes > 0);
+
+    let projects = engine.list_projects(&ProjectFilter::default()).unwrap();
+    let all_ids: Vec<u64> = projects
+        .iter()
+        .flat_map(|p| p.items.iter().map(|i| i.id))
+        .collect();
+    let plan = engine.build_plan(&all_ids).unwrap();
+    engine
+        .run_plan_with_progress(plan.id, "manual", |_| {}, |_| {})
+        .unwrap();
+
+    let after = engine.get_breakdown(false).unwrap();
+    assert_eq!(after.build_output_bytes, 0);
+    assert_eq!(after.total_bytes, 0);
+    assert_eq!(after.safe_bytes, 0);
+}

@@ -7,10 +7,12 @@
 
   let {
     config,
+    invalidateVersion = 0,
     onSaveConfig,
     onPreviewItemIds,
   }: {
     config: AutoCleanConfig;
+    invalidateVersion?: number;
     onSaveConfig: (next: AutoCleanConfig) => Promise<void>;
     onPreviewItemIds: (ids: number[]) => void;
   } = $props();
@@ -31,6 +33,15 @@
 
   $effect(() => {
     draft = { ...config };
+  });
+
+  // Invalidate cached dry-run report only when underlying projects/scans change.
+  let seenInvalidateVersion = 0;
+  $effect(() => {
+    if (invalidateVersion !== seenInvalidateVersion) {
+      seenInvalidateVersion = invalidateVersion;
+      report = null;
+    }
   });
 
   async function saveAndEvaluate(next: AutoCleanConfig) {
@@ -93,7 +104,8 @@
       <div class="msg-error" role="alert">{error}</div>
     {/if}
 
-    <section class="card section">
+    <div class="sheet">
+    <section class="section">
       <div class="setting-row">
         <div class="setting-copy">
           <h2 class="sub-heading">Auto clean</h2>
@@ -204,7 +216,7 @@
     </section>
 
     {#if report}
-      <section class="card section">
+      <section class="section">
         <div class="report-head">
           <div class="setting-copy">
             <h2 class="sub-heading">Dry-run preview</h2>
@@ -269,7 +281,7 @@
       </section>
     {/if}
 
-    <section class="card section cli-hint">
+    <section class="section cli-hint">
       <div>
         <h3 class="row-heading">Task Scheduler / cron</h3>
         <p class="muted">
@@ -277,6 +289,7 @@
         </p>
       </div>
     </section>
+    </div>
     </div>
   </div>
 </div>

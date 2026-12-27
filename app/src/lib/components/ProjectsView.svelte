@@ -9,6 +9,7 @@
   import Icon from './Icon.svelte';
   import Checkbox from './Checkbox.svelte';
   import Toggle from './Toggle.svelte';
+  import Select from './Select.svelte';
 
   type ProjectTab = 'all' | 'notClean' | 'inUse' | 'clean' | 'hidden' | 'excluded';
 
@@ -689,19 +690,29 @@
       bind:value={query}
       aria-label="Search projects"
     />
-    <select class="select" bind:value={safetyFilter} aria-label="Filter by safety">
-      <option value="all">All ratings</option>
-      <option value="safe">Safe</option>
-      <option value="slowRebuild">Slow rebuild</option>
-      <option value="needsInternet">Needs internet</option>
-      <option value="keep">Keep</option>
-    </select>
-    <select class="select" bind:value={typeFilter} aria-label="Filter by project type">
-      <option value="all">All types</option>
-      <option value="tauri">Tauri apps</option>
-      <option value="workspace">Workspaces</option>
-      <option value="orphan">Orphaned</option>
-    </select>
+    <Select
+      value={safetyFilter}
+      ariaLabel="Filter by safety"
+      options={[
+        { value: 'all', label: 'All ratings' },
+        { value: 'safe', label: 'Safe' },
+        { value: 'slowRebuild', label: 'Slow rebuild' },
+        { value: 'needsInternet', label: 'Needs internet' },
+        { value: 'keep', label: 'Keep' },
+      ]}
+      onchange={(v) => (safetyFilter = v as typeof safetyFilter)}
+    />
+    <Select
+      value={typeFilter}
+      ariaLabel="Filter by project type"
+      options={[
+        { value: 'all', label: 'All types' },
+        { value: 'tauri', label: 'Tauri apps' },
+        { value: 'workspace', label: 'Workspaces' },
+        { value: 'orphan', label: 'Orphaned' },
+      ]}
+      onchange={(v) => (typeFilter = v as typeof typeFilter)}
+    />
     {#if activeTab === 'all'}
       <label class="hide-inuse-toggle">
         <Toggle

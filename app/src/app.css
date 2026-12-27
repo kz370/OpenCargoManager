@@ -796,11 +796,39 @@ button:not(.btn):not(.toggle):not(.seg):active:not(:disabled) {
   background-size: 12px 12px;
 }
 
+.select option {
+  background: var(--surface-solid);
+  color: var(--text);
+}
+
 .card {
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: var(--radius-md);
   box-shadow: var(--shadow-card);
+}
+
+/* Single continuous sheet of sections separated by crisp horizontal dividers */
+.sheet {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-card);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.sheet > .section {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  margin: 0;
+}
+
+.sheet > .section + .section {
+  border-top: 1px solid var(--line-subtle);
 }
 
 .glass-chrome {

@@ -32,9 +32,9 @@
         <p class="empty-state-text">Completed manual and automatic cleanups will appear here with exact sizes and outcomes.</p>
       </div>
     {:else}
-      <div class="list">
+      <div class="sheet list">
         {#each history as rec (rec.id)}
-          <div class="card rec-card">
+          <div class="section rec-card">
             <button
               type="button"
               class="rec-header"
@@ -96,7 +96,6 @@
   .list {
     display: flex;
     flex-direction: column;
-    gap: var(--space-2);
   }
 
   .rec-card {
