@@ -107,6 +107,6 @@ These rules apply to every code change, feature, bug fix, and refactoring.
 
 ## 8. GitHub Build & Release Watch Mandate (binding)
 
-- Whenever you trigger a GitHub Actions build, website deployment, or release (e.g., pushing a `v*` tag or running `gh workflow run`), **always watch the workflow run until it completes**.
-- If any job fails, immediately fetch the failure logs, fix the root cause, commit & push the fix, and re-trigger the workflow/tag — repeating until all jobs pass green.
+- Unless the user specifies otherwise, whenever you trigger a GitHub Actions build, website deployment, or release (e.g., pushing a `v*` tag or running `gh workflow run`), **always watch the workflow run until it completes**.
+- If any job fails, immediately fetch the failure logs, fix the root cause, commit & push the fix, and re-trigger the workflow/tag — repeating until all jobs pass green (unless the user specifies otherwise).
 - Only report completion once the workflow run succeeds (include the live run/release/Pages URLs).
