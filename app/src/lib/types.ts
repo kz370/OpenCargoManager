@@ -213,6 +213,15 @@ export interface EditorEntry {
   available: boolean;
 }
 
+export interface McpStatus {
+  running: boolean;
+  enabled: boolean;
+  port: number;
+  url: string;
+  token: string;
+  error: string | null;
+}
+
 export interface AppSettings {
   theme: string;
   deleteMode: DeleteMode;
@@ -221,6 +230,9 @@ export interface AppSettings {
   autoWatch: boolean;
   startWithWindows: boolean;
   startMinimized: boolean;
+  dataDir: string;
+  rescueMode: 'base' | 'inProject';
+  rescueBaseDir: string;
   autoClean: AutoCleanConfig;
   cargoHome: string;
   rustupHome: string;

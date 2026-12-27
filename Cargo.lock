@@ -2445,6 +2445,7 @@ dependencies = [
  "cargo_metadata 0.19.2",
  "dirs 5.0.1",
  "fs4",
+ "getrandom 0.2.17",
  "globset",
  "jwalk",
  "rayon",

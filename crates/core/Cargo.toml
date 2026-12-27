@@ -19,6 +19,7 @@ sysinfo.workspace = true
 trash.workspace = true
 dirs.workspace = true
 cargo_metadata.workspace = true
+getrandom = "0.2"
 
 [dev-dependencies]
 tempfile.workspace = true

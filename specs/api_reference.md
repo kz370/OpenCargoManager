@@ -14,6 +14,13 @@
 | `set_auto_watch` | `{ enabled: boolean }` | `void` | Starts or stops `notify` folder watcher immediately |
 | `set_start_with_windows` | `{ enabled: boolean }` | `void` | Updates `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` on Windows (appends `--minimized` when `startMinimized` is enabled) |
 | `set_start_minimized` | `{ enabled: boolean }` | `void` | Persists `start_minimized` and syncs the Windows startup entry if enabled |
+| `set_data_dir` | `{ path: string }` | `AppSettings` | Sets user-facing data folder (default `<home>/OpenCargoManager`); drives default rescue base `<dataDir>/Rescued` |
+| `set_rescue_settings` | `{ mode: string, baseDir: string }` | `AppSettings` | Sets rescue mode (`"base"` \| `"inProject"`) and optional base folder override |
+| `get_default_rescue_dest` | `{ projectId: number }` | `string` | Computes default rescue path (`<base>/<slug>/<YYYY-MM-DD_HHmm>` or `<project>/rescue-artifacts`) |
+| `get_rescue_folder_info` | — | `[string, number]` | Returns active rescue base path and total size in bytes |
+| `get_mcp_status` | — | `McpStatus` | Loopback MCP HTTP server state, URL, port, token, and bind error |
+| `set_mcp_config` | `{ enabled: boolean, port: number }` | `McpStatus` | Starts/stops local `127.0.0.1` MCP server (port `1024..=65535`) |
+| `regenerate_mcp_token` | — | `McpStatus` | Generates a fresh 256-bit Bearer token and restarts MCP server if running |
 | `set_auto_clean_config` | `{ config: AutoCleanConfig }` | `void` | Enforces `idle_minutes >= 30` floor |
 | `quit_app` | — | `void` | Exits the process cleanly |
 
@@ -76,5 +83,11 @@
 - `ocmc auto [--dry-run] [--json]`
 - `ocmc rescue <project_id> <dest> [--json]`
 - `ocmc history [--json]`
+- `ocmc mcp [--port <port>] [--token <token>] [--show-token]`
+
+## MCP Endpoint (`POST http://127.0.0.1:<port>/mcp`, `crates/core/src/mcp.rs`)
+- Auth: `Authorization: Bearer <token>` (constant-time check; `401` on missing/invalid token)
+- Loopback-only `Host`/`Origin` enforcement (`403` otherwise); `GET /health` returns status without secrets
+- Tools: `list_projects`, `list_cache_items`, `get_disk_breakdown`, `scan_projects`, `evaluate_rules`, `preview_clean`, `clean_items` (requires `confirm: true`), `list_toolchains`, `list_history`
 
 Desktop app binary: `ocm.exe` (`app/src-tauri/Cargo.toml` `[[bin]] name = "ocm"`).

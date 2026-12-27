@@ -1,13 +1,16 @@
 use crate::cache::{resolve_cargo_home, resolve_rustup_home, scan_cargo_cache};
-use crate::cleaner::{build_plan, rescue_artifacts, run_plan_with_source, StoredPlan};
+use crate::cleaner::{
+    build_plan, compute_default_rescue_dest, dir_size_bytes, effective_rescue_base_dir,
+    rescue_artifacts_structured, run_plan_with_source, StoredPlan,
+};
 use crate::db::Database;
 use crate::discovery::{discover_targets_with_config, scan_and_size_targets};
 use crate::error::{CoreError, Result};
 use crate::model::{
     AppSettings, AutoCleanConfig, AutoCleanRunResult, CleanEntryResult, CleanPlan,
     CleanupHistoryRecord, CleanupSummary, DeleteMode, DiskUsageBreakdown, EditorEntry, Exclusion,
-    Item, ProjectFilter, ProjectRecord, ProjectSettings, RescueResult, RuleReport, Safety,
-    ScanDoneEvent, ScanProgressEvent, ScanRoot, ToolchainInfo,
+    Item, McpConfig, ProjectFilter, ProjectRecord, ProjectSettings, RescueResult, RuleReport,
+    Safety, ScanDoneEvent, ScanProgressEvent, ScanRoot, ToolchainInfo,
 };
 use crate::rules::{evaluate_rules, free_bytes_for_path};
 use crate::safety::ProcessMonitor;
@@ -124,6 +127,89 @@ impl Engine {
     pub fn set_start_minimized(&self, enabled: bool) -> Result<()> {
         self.db
             .set_setting("start_minimized", if enabled { "true" } else { "false" })
+    }
+
+    pub fn set_data_dir(&self, path: &str) -> Result<()> {
+        self.db.set_setting("data_dir", path.trim())
+    }
+
+    pub fn set_rescue_settings(&self, mode: &str, base_dir: &str) -> Result<()> {
+        let valid_mode = if mode == "inProject" {
+            "inProject"
+        } else {
+            "base"
+        };
+        self.db.set_setting("rescue_mode", valid_mode)?;
+        self.db.set_setting("rescue_base_dir", base_dir.trim())
+    }
+
+    pub fn default_rescue_dest(&self, project_id: u64) -> Result<PathBuf> {
+        let proj = self
+            .db
+            .get_project(project_id)?
+            .ok_or(CoreError::ProjectNotFound(project_id))?;
+        let settings = self.get_settings()?;
+        Ok(compute_default_rescue_dest(
+            &proj,
+            &settings.data_dir,
+            &settings.rescue_base_dir,
+            &settings.rescue_mode,
+            now_secs(),
+        ))
+    }
+
+    pub fn rescue_folder_info(&self) -> Result<(PathBuf, u64)> {
+        let settings = self.get_settings()?;
+        let base = effective_rescue_base_dir(&settings.data_dir, &settings.rescue_base_dir);
+        let bytes = dir_size_bytes(&base);
+        Ok((base, bytes))
+    }
+
+    // --- MCP Server settings & token ---
+
+    pub fn get_mcp_config(&self) -> Result<McpConfig> {
+        let enabled = self
+            .db
+            .get_setting("mcp_enabled")?
+            .map(|s| s == "true" || s == "1")
+            .unwrap_or(false);
+        let port = self
+            .db
+            .get_setting("mcp_port")?
+            .and_then(|s| s.parse::<u16>().ok())
+            .filter(|&p| p >= 1024)
+            .unwrap_or(crate::mcp::DEFAULT_MCP_PORT);
+        let token = match self.db.get_setting("mcp_token")? {
+            Some(t) if t.len() >= 16 => t,
+            _ => {
+                let fresh = crate::mcp::generate_mcp_token()?;
+                self.db.set_setting("mcp_token", &fresh)?;
+                fresh
+            }
+        };
+        Ok(McpConfig {
+            enabled,
+            port,
+            token,
+        })
+    }
+
+    pub fn set_mcp_config(&self, enabled: bool, port: u16) -> Result<McpConfig> {
+        if port < 1024 {
+            return Err(CoreError::External(
+                "MCP port must be between 1024 and 65535.".into(),
+            ));
+        }
+        self.db
+            .set_setting("mcp_enabled", if enabled { "true" } else { "false" })?;
+        self.db.set_setting("mcp_port", &port.to_string())?;
+        self.get_mcp_config()
+    }
+
+    pub fn regenerate_mcp_token(&self) -> Result<McpConfig> {
+        let fresh = crate::mcp::generate_mcp_token()?;
+        self.db.set_setting("mcp_token", &fresh)?;
+        self.get_mcp_config()
     }
 
     pub fn set_auto_clean_config(&self, config: &AutoCleanConfig) -> Result<()> {
@@ -739,7 +825,18 @@ impl Engine {
             .db
             .get_project(project_id)?
             .ok_or(CoreError::ProjectNotFound(project_id))?;
-        rescue_artifacts(&proj.artifacts, dest_dir)
+        let known_targets: Vec<PathBuf> = self
+            .db
+            .list_projects(&ProjectFilter::default())?
+            .into_iter()
+            .map(|p| p.target_path)
+            .collect();
+        rescue_artifacts_structured(
+            &proj.artifacts,
+            Some(&proj.target_path),
+            dest_dir,
+            &known_targets,
+        )
     }
 }
 

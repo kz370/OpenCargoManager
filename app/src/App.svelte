@@ -95,6 +95,9 @@
     autoWatch: true,
     startWithWindows: false,
     startMinimized: false,
+    dataDir: '',
+    rescueMode: 'base',
+    rescueBaseDir: '',
     autoClean: {
       enabled: false,
       staleDays: 30,
@@ -525,6 +528,22 @@
     }
   }
 
+  async function saveDataDir(path: string) {
+    try {
+      settings = await api.setDataDir(path);
+    } catch (err) {
+      setBanner({ tone: 'error', text: String(err) });
+    }
+  }
+
+  async function saveRescueSettings(mode: 'base' | 'inProject', baseDir: string) {
+    try {
+      settings = await api.setRescueSettings(mode, baseDir);
+    } catch (err) {
+      setBanner({ tone: 'error', text: String(err) });
+    }
+  }
+
   async function saveAutoCleanConfig(config: AutoCleanConfig) {
     await api.setAutoCleanConfig(config);
     settings = { ...settings, autoClean: config };
@@ -896,6 +915,9 @@
             onChangeAutoWatch={changeAutoWatch}
             onChangeStartWithWindows={changeStartWithWindows}
             onChangeStartMinimized={changeStartMinimized}
+            onSaveDataDir={saveDataDir}
+            onSaveRescueSettings={saveRescueSettings}
+            onOpenFolder={openFolderPath}
             onQuitApp={quitApp}
           />
         {/if}

@@ -14,6 +14,7 @@ import type {
   EditorEntry,
   Exclusion,
   Item,
+  McpStatus,
   ProjectFilter,
   ProjectRecord,
   ProjectSettings,
@@ -35,7 +36,16 @@ export const api = {
   setAutoWatch: (enabled: boolean) => invoke<void>('set_auto_watch', { enabled }),
   setStartWithWindows: (enabled: boolean) => invoke<void>('set_start_with_windows', { enabled }),
   setStartMinimized: (enabled: boolean) => invoke<void>('set_start_minimized', { enabled }),
+  setDataDir: (path: string) => invoke<AppSettings>('set_data_dir', { path }),
+  setRescueSettings: (mode: 'base' | 'inProject', baseDir: string) =>
+    invoke<AppSettings>('set_rescue_settings', { mode, baseDir }),
+  getDefaultRescueDest: (projectId: number) =>
+    invoke<string>('get_default_rescue_dest', { projectId }),
+  getRescueFolderInfo: () => invoke<[string, number]>('get_rescue_folder_info'),
   setAutoCleanConfig: (config: AutoCleanConfig) => invoke<void>('set_auto_clean_config', { config }),
+  getMcpStatus: () => invoke<McpStatus>('get_mcp_status'),
+  setMcpConfig: (enabled: boolean, port: number) => invoke<McpStatus>('set_mcp_config', { enabled, port }),
+  regenerateMcpToken: () => invoke<McpStatus>('regenerate_mcp_token'),
   listProjectSettings: () => invoke<ProjectSettings[]>('list_project_settings'),
   setProjectSettings: (settings: ProjectSettings) =>
     invoke<ProjectSettings>('set_project_settings', { settings }),

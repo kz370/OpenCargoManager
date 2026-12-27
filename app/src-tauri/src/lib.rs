@@ -1,9 +1,10 @@
 use notify::{Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
+use ocm_core::mcp::McpServerHandle;
 use ocm_core::{
     AppSettings, AutoCleanConfig, AutoCleanRunResult, CleanPlan, CleanupHistoryRecord,
     CleanupSummary, DeleteMode, DiskUsageBreakdown, EditorEntry, Engine, Exclusion, Item,
-    ProjectFilter, ProjectRecord, ProjectSettings, RescueResult, RuleReport, ScanDoneEvent,
-    ScanRoot, ToolchainInfo,
+    McpStatus, ProjectFilter, ProjectRecord, ProjectSettings, RescueResult, RuleReport,
+    ScanDoneEvent, ScanRoot, ToolchainInfo,
 };
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -17,6 +18,79 @@ struct AppState {
     engine: Arc<Engine>,
     watcher: Mutex<Option<RecommendedWatcher>>,
     watch_tx: mpsc::Sender<PathBuf>,
+    mcp: Mutex<Option<McpServerHandle>>,
+    mcp_error: Mutex<Option<String>>,
+}
+
+fn sync_mcp_server(state: &AppState) -> Result<McpStatus, String> {
+    let cfg = state.engine.get_mcp_config().map_err(map_err)?;
+    let mut handle_guard = state.mcp.lock().expect("mcp mutex poisoned");
+    let mut err_guard = state.mcp_error.lock().expect("mcp error mutex poisoned");
+
+    if let Some(mut old) = handle_guard.take() {
+        old.stop();
+    }
+    *err_guard = None;
+
+    let mut running = false;
+    if cfg.enabled {
+        match McpServerHandle::start(Arc::clone(&state.engine), cfg.port, cfg.token.clone()) {
+            Ok(h) => {
+                *handle_guard = Some(h);
+                running = true;
+            }
+            Err(e) => {
+                *err_guard = Some(e.to_string());
+            }
+        }
+    }
+
+    Ok(McpStatus {
+        running,
+        enabled: cfg.enabled,
+        port: cfg.port,
+        url: ocm_core::mcp::endpoint_url(cfg.port),
+        token: cfg.token,
+        error: err_guard.clone(),
+    })
+}
+
+#[tauri::command]
+fn get_mcp_status(state: State<'_, AppState>) -> Result<McpStatus, String> {
+    let cfg = state.engine.get_mcp_config().map_err(map_err)?;
+    let running = state.mcp.lock().expect("mcp mutex poisoned").is_some();
+    let error = state
+        .mcp_error
+        .lock()
+        .expect("mcp error mutex poisoned")
+        .clone();
+    Ok(McpStatus {
+        running,
+        enabled: cfg.enabled,
+        port: cfg.port,
+        url: ocm_core::mcp::endpoint_url(cfg.port),
+        token: cfg.token,
+        error,
+    })
+}
+
+#[tauri::command]
+fn set_mcp_config(
+    state: State<'_, AppState>,
+    enabled: bool,
+    port: u16,
+) -> Result<McpStatus, String> {
+    state
+        .engine
+        .set_mcp_config(enabled, port)
+        .map_err(map_err)?;
+    sync_mcp_server(&state)
+}
+
+#[tauri::command]
+fn regenerate_mcp_token(state: State<'_, AppState>) -> Result<McpStatus, String> {
+    state.engine.regenerate_mcp_token().map_err(map_err)?;
+    sync_mcp_server(&state)
 }
 
 /// Returns true for watcher event paths we should completely ignore (compiler output storms, VCS, JS deps).
@@ -281,6 +355,47 @@ fn set_start_minimized(state: State<'_, AppState>, enabled: bool) -> Result<(), 
         apply_start_with_windows(true, enabled)?;
     }
     Ok(())
+}
+
+#[tauri::command]
+fn set_data_dir(state: State<'_, AppState>, path: String) -> Result<AppSettings, String> {
+    state.engine.set_data_dir(&path).map_err(map_err)?;
+    state.engine.get_settings().map_err(map_err)
+}
+
+#[tauri::command]
+fn set_rescue_settings(
+    state: State<'_, AppState>,
+    mode: String,
+    base_dir: String,
+) -> Result<AppSettings, String> {
+    state
+        .engine
+        .set_rescue_settings(&mode, &base_dir)
+        .map_err(map_err)?;
+    state.engine.get_settings().map_err(map_err)
+}
+
+#[tauri::command]
+fn get_default_rescue_dest(state: State<'_, AppState>, project_id: u64) -> Result<String, String> {
+    state
+        .engine
+        .default_rescue_dest(project_id)
+        .map(|p| p.to_string_lossy().to_string())
+        .map_err(map_err)
+}
+
+#[tauri::command]
+async fn get_rescue_folder_info(state: State<'_, AppState>) -> Result<(String, u64), String> {
+    let engine = Arc::clone(&state.engine);
+    tauri::async_runtime::spawn_blocking(move || {
+        engine
+            .rescue_folder_info()
+            .map(|(p, b)| (p.to_string_lossy().to_string(), b))
+            .map_err(map_err)
+    })
+    .await
+    .map_err(map_err)?
 }
 
 #[tauri::command]
@@ -767,8 +882,11 @@ pub fn run() {
                 engine: Arc::clone(&engine),
                 watcher: Mutex::new(None),
                 watch_tx,
+                mcp: Mutex::new(None),
+                mcp_error: Mutex::new(None),
             };
             sync_watcher(&state);
+            let _ = sync_mcp_server(&state);
             app.manage(state);
             spawn_watch_worker(app.handle().clone(), Arc::clone(&engine), watch_rx);
             spawn_auto_clean_scheduler(app.handle().clone(), engine);
@@ -866,7 +984,14 @@ pub fn run() {
             set_auto_watch,
             set_start_with_windows,
             set_start_minimized,
+            set_data_dir,
+            set_rescue_settings,
+            get_default_rescue_dest,
+            get_rescue_folder_info,
             set_auto_clean_config,
+            get_mcp_status,
+            set_mcp_config,
+            regenerate_mcp_token,
             list_project_settings,
             set_project_settings,
             list_editors,

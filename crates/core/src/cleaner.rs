@@ -400,15 +400,227 @@ fn remove_dir_safe(root: &Path) -> std::io::Result<()> {
     fs::remove_dir(root)
 }
 
-/// Copies rescuable artifacts (`.exe`, `.msi`, `.dmg`, `.AppImage`) into `dest_dir`.
-/// Never overwrites an existing destination file silently; appends a numeric suffix if needed.
-pub fn rescue_artifacts(artifacts: &[ArtifactInfo], dest_dir: &Path) -> Result<RescueResult> {
+/// Returns the default user-facing OpenCargoManager data folder:
+/// `<user home>/OpenCargoManager` (never the install or app data directory).
+pub fn default_data_dir() -> PathBuf {
+    dirs::home_dir()
+        .unwrap_or_else(|| PathBuf::from("."))
+        .join("OpenCargoManager")
+}
+
+/// Resolves the active rescue base folder from user settings.
+/// Order: explicit `rescue_base_dir` -> `<data_dir>/Rescued` -> `<user home>/OpenCargoManager/Rescued`.
+pub fn effective_rescue_base_dir(data_dir: &str, rescue_base_dir: &str) -> PathBuf {
+    let custom = rescue_base_dir.trim();
+    if !custom.is_empty() {
+        return PathBuf::from(custom);
+    }
+    let data = data_dir.trim();
+    if !data.is_empty() {
+        return PathBuf::from(data).join("Rescued");
+    }
+    default_data_dir().join("Rescued")
+}
+
+/// Builds a filesystem-safe, collision-resistant slug for a project so two projects
+/// with the same name never share the same rescue folder.
+pub fn project_rescue_slug(name: &str, identity_path: &Path) -> String {
+    let mut clean: String = name
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                c
+            } else {
+                '-'
+            }
+        })
+        .collect();
+    while clean.contains("--") {
+        clean = clean.replace("--", "-");
+    }
+    let clean = clean.trim_matches('-');
+    let base = if clean.is_empty() { "project" } else { clean };
+
+    // 32-bit FNV-1a hash of normalized path -> 6 hex chars
+    let key = identity_path
+        .to_string_lossy()
+        .replace('\\', "/")
+        .trim_end_matches('/')
+        .to_ascii_lowercase();
+    let mut hash: u32 = 0x811c_9dc5;
+    for b in key.as_bytes() {
+        hash ^= *b as u32;
+        hash = hash.wrapping_mul(0x0100_0193);
+    }
+    format!("{base}-{:06x}", hash & 0x00ff_ffff)
+}
+
+/// Formats a Unix timestamp (UTC) as `YYYY-MM-DD_HHmm` without pulling extra date crates.
+pub fn format_rescue_timestamp(unix_secs: u64) -> String {
+    let days = (unix_secs / 86_400) as i64;
+    let secs_of_day = unix_secs % 86_400;
+    let hour = secs_of_day / 3600;
+    let minute = (secs_of_day % 3600) / 60;
+
+    // Howard Hinnant civil-from-days algorithm
+    let z = days + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = (z - era * 146_097) as u64;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = yoe as i64 + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = if m <= 2 { y + 1 } else { y };
+
+    format!("{year:04}-{m:02}-{d:02}_{hour:02}{minute:02}")
+}
+
+/// Computes the default rescue destination for a project.
+/// - `rescue_mode == "inProject"` and NOT orphaned: `<project root>/rescue-artifacts`
+/// - Otherwise (default or orphaned): `<base>/<project-slug>/<YYYY-MM-DD_HHmm>`
+pub fn compute_default_rescue_dest(
+    proj: &crate::model::ProjectRecord,
+    data_dir: &str,
+    rescue_base_dir: &str,
+    rescue_mode: &str,
+    unix_secs: u64,
+) -> PathBuf {
+    if rescue_mode == "inProject" && !proj.is_orphan {
+        let open_root = if proj.is_tauri
+            && proj
+                .root_path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .map(|n| n.eq_ignore_ascii_case("src-tauri"))
+                .unwrap_or(false)
+        {
+            proj.root_path
+                .parent()
+                .map(Path::to_path_buf)
+                .unwrap_or_else(|| proj.root_path.clone())
+        } else {
+            proj.root_path.clone()
+        };
+        return open_root.join("rescue-artifacts");
+    }
+
+    let base = effective_rescue_base_dir(data_dir, rescue_base_dir);
+    let identity = if proj.is_orphan {
+        &proj.target_path
+    } else {
+        &proj.root_path
+    };
+    let slug = project_rescue_slug(&proj.name, identity);
+    let stamp = format_rescue_timestamp(unix_secs);
+    base.join(slug).join(stamp)
+}
+
+/// Refuses rescue destinations that are symlinks/junctions or reside inside any Cargo `target` directory.
+pub fn validate_rescue_dest(dest_dir: &Path, known_target_dirs: &[PathBuf]) -> Result<()> {
     if is_reparse_or_symlink(dest_dir) {
         return Err(CoreError::SafetyRefused {
             path: dest_dir.to_path_buf(),
             reason: "Destination cannot be a symlink or junction.".into(),
         });
     }
+
+    let dest_norm = normalize_lexical(dest_dir);
+    for t in known_target_dirs {
+        let t_norm = normalize_lexical(t);
+        if is_path_within(&dest_norm, &t_norm, true) {
+            return Err(CoreError::SafetyRefused {
+                path: dest_dir.to_path_buf(),
+                reason: "Destination cannot be inside a Cargo target directory — cleaning would delete rescued files.".into(),
+            });
+        }
+        if dest_dir.exists() && t.exists() {
+            if let (Ok(d_real), Ok(t_real)) = (canonical_clean(dest_dir), canonical_clean(t)) {
+                if is_path_within(&d_real, &t_real, true) {
+                    return Err(CoreError::SafetyRefused {
+                        path: dest_dir.to_path_buf(),
+                        reason: "Destination resolves inside a Cargo target directory — cleaning would delete rescued files.".into(),
+                    });
+                }
+            }
+        }
+    }
+
+    // Also refuse any ancestor named `target` that carries Cargo build evidence.
+    for anc in dest_dir.ancestors() {
+        let is_target_name = anc
+            .file_name()
+            .and_then(|n| n.to_str())
+            .map(|n| n.eq_ignore_ascii_case("target"))
+            .unwrap_or(false);
+        if is_target_name && anc.is_dir() && crate::safety::has_cargo_target_evidence(anc) {
+            return Err(CoreError::SafetyRefused {
+                path: dest_dir.to_path_buf(),
+                reason: format!(
+                    "Destination is inside Cargo target directory {}. Choose a folder outside target/.",
+                    anc.display()
+                ),
+            });
+        }
+    }
+
+    Ok(())
+}
+
+fn normalize_lexical(p: &Path) -> PathBuf {
+    let mut out = PathBuf::new();
+    for comp in p.components() {
+        match comp {
+            std::path::Component::CurDir => {}
+            std::path::Component::ParentDir => {
+                out.pop();
+            }
+            c => out.push(c.as_os_str()),
+        }
+    }
+    out
+}
+
+/// Computes total size of a folder without following symlinks or junctions.
+pub fn dir_size_bytes(root: &Path) -> u64 {
+    if !root.is_dir() || is_reparse_or_symlink(root) {
+        return 0;
+    }
+    let mut total = 0u64;
+    if let Ok(entries) = fs::read_dir(root) {
+        for entry in entries.flatten() {
+            let p = entry.path();
+            if is_reparse_or_symlink(&p) {
+                continue;
+            }
+            if let Ok(meta) = fs::symlink_metadata(&p) {
+                if meta.is_dir() {
+                    total = total.saturating_add(dir_size_bytes(&p));
+                } else {
+                    total = total.saturating_add(meta.len());
+                }
+            }
+        }
+    }
+    total
+}
+
+/// Copies rescuable artifacts (`.exe`, `.msi`, `.dmg`, `.AppImage`) into `dest_dir`.
+/// Preserves relative subdirectories when `target_dir` is provided so different profiles
+/// and target triples never collide. Never overwrites existing files and refuses any
+/// destination inside a Cargo `target` directory.
+pub fn rescue_artifacts(artifacts: &[ArtifactInfo], dest_dir: &Path) -> Result<RescueResult> {
+    rescue_artifacts_structured(artifacts, None, dest_dir, &[])
+}
+
+pub fn rescue_artifacts_structured(
+    artifacts: &[ArtifactInfo],
+    target_dir: Option<&Path>,
+    dest_dir: &Path,
+    known_target_dirs: &[PathBuf],
+) -> Result<RescueResult> {
+    validate_rescue_dest(dest_dir, known_target_dirs)?;
     fs::create_dir_all(dest_dir).map_err(|e| CoreError::io(dest_dir, e))?;
 
     let mut copied = Vec::new();
@@ -425,7 +637,30 @@ pub fn rescue_artifacts(artifacts: &[ArtifactInfo], dest_dir: &Path) -> Result<R
             continue;
         };
 
-        let target_file = unique_dest_path(dest_dir, &art.name);
+        // Keep different profiles and target triples separated under `dest_dir`.
+        let rel_dir = target_dir
+            .and_then(|td| art.path.strip_prefix(td).ok())
+            .and_then(|rel| rel.parent())
+            .map(Path::to_path_buf)
+            .unwrap_or_else(|| {
+                let mut sub = PathBuf::new();
+                if let Some(ref prof) = art.profile {
+                    sub.push(prof);
+                }
+                sub
+            });
+
+        let target_subdir = if rel_dir.as_os_str().is_empty() {
+            dest_dir.to_path_buf()
+        } else {
+            dest_dir.join(&rel_dir)
+        };
+        if let Err(e) = fs::create_dir_all(&target_subdir) {
+            skipped.push(format!("Failed to create folder for {}: {e}", art.name));
+            continue;
+        }
+
+        let target_file = unique_dest_path(&target_subdir, &art.name);
         match fs::copy(&src_real, &target_file) {
             Ok(bytes) => {
                 total_bytes = total_bytes.saturating_add(bytes);

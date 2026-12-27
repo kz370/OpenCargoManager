@@ -61,6 +61,18 @@ enum Commands {
     Rescue { project_id: u64, dest: PathBuf },
     /// Show cleanup history
     History,
+    /// Run the local loopback MCP HTTP server secured with a Bearer token
+    Mcp {
+        /// Port to bind on 127.0.0.1 (defaults to saved MCP port, 3847)
+        #[arg(long)]
+        port: Option<u16>,
+        /// Bearer token (defaults to OCM_MCP_TOKEN env var or saved token)
+        #[arg(long)]
+        token: Option<String>,
+        /// Print the active bearer token on startup
+        #[arg(long)]
+        show_token: bool,
+    },
 }
 
 fn main() {
@@ -72,20 +84,20 @@ fn main() {
     let cli = Cli::parse();
     let db_path = cli.db.unwrap_or_else(Engine::default_db_path);
     let engine = match Engine::open(&db_path) {
-        Ok(e) => e,
+        Ok(e) => std::sync::Arc::new(e),
         Err(err) => {
             eprintln!("Failed to open database at {}: {err}", db_path.display());
             std::process::exit(1);
         }
     };
 
-    if let Err(err) = run(&engine, cli.json, cli.command) {
+    if let Err(err) = run(engine, cli.json, cli.command) {
         eprintln!("Error: {err}");
         std::process::exit(1);
     }
 }
 
-fn run(engine: &Engine, as_json: bool, cmd: Commands) -> ocm_core::Result<()> {
+fn run(engine: std::sync::Arc<Engine>, as_json: bool, cmd: Commands) -> ocm_core::Result<()> {
     match cmd {
         Commands::Scan {
             roots,
@@ -352,6 +364,33 @@ fn run(engine: &Engine, as_json: bool, cmd: Commands) -> ocm_core::Result<()> {
                         rec.entries.len()
                     );
                 }
+            }
+        }
+        Commands::Mcp {
+            port,
+            token,
+            show_token,
+        } => {
+            let cfg = engine.get_mcp_config()?;
+            let bind_port = port.unwrap_or(cfg.port);
+            let bearer = token
+                .or_else(|| std::env::var("OCM_MCP_TOKEN").ok())
+                .filter(|s| !s.trim().is_empty())
+                .unwrap_or(cfg.token);
+            let _handle = ocm_core::mcp::McpServerHandle::start(
+                std::sync::Arc::clone(&engine),
+                bind_port,
+                bearer.clone(),
+            )?;
+            println!("OpenCargoManager MCP server listening on http://127.0.0.1:{bind_port}/mcp");
+            if show_token {
+                println!("Bearer token: {bearer}");
+            } else {
+                println!("Using saved Bearer token (pass --show-token or view it in Tools → MCP Server).");
+            }
+            println!("Press Ctrl+C to stop.");
+            loop {
+                std::thread::sleep(std::time::Duration::from_secs(3600));
             }
         }
     }

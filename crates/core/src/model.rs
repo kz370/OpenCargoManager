@@ -317,6 +317,35 @@ pub struct EditorEntry {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct McpConfig {
+    pub enabled: bool,
+    pub port: u16,
+    pub token: String,
+}
+
+impl Default for McpConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            port: 3847,
+            token: String::new(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct McpStatus {
+    pub running: bool,
+    pub enabled: bool,
+    pub port: u16,
+    pub url: String,
+    pub token: String,
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct AppSettings {
     pub theme: String,
     pub delete_mode: DeleteMode,
@@ -326,6 +355,12 @@ pub struct AppSettings {
     pub start_with_windows: bool,
     #[serde(default)]
     pub start_minimized: bool,
+    #[serde(default)]
+    pub data_dir: String,
+    #[serde(default)]
+    pub rescue_mode: String,
+    #[serde(default)]
+    pub rescue_base_dir: String,
     pub auto_clean: AutoCleanConfig,
     pub cargo_home: PathBuf,
     pub rustup_home: PathBuf,

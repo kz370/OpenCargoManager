@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onMount } from 'svelte';
   import type { ProjectRecord, RescueResult } from '../types';
   import { api } from '../api';
   import { formatBytes } from '../format';
@@ -14,9 +15,20 @@
   } = $props();
 
   let dest = $state('');
+  let loadingDefault = $state(true);
   let busy = $state(false);
   let error = $state<string | null>(null);
   let result = $state<RescueResult | null>(null);
+
+  onMount(async () => {
+    try {
+      dest = await api.getDefaultRescueDest(project.id);
+    } catch {
+      // Fallback leaves input editable if lookup fails
+    } finally {
+      loadingDefault = false;
+    }
+  });
 
   async function chooseFolder() {
     const picked = await api.pickFolder('Choose destination for rescued artifacts');
@@ -33,6 +45,15 @@
       error = String(err);
     } finally {
       busy = false;
+    }
+  }
+
+  async function openRescuedFolder() {
+    if (!dest.trim()) return;
+    try {
+      await api.openFolder(dest.trim());
+    } catch (err) {
+      error = String(err);
     }
   }
 </script>
@@ -69,17 +90,20 @@
         {/each}
       </div>
 
-      <div class="dest-row">
-        <input
-          type="text"
-          class="input dest-input mono"
-          placeholder="Destination folder path…"
-          bind:value={dest}
-        />
-        <button type="button" class="btn" onclick={chooseFolder}>
-          <Icon name="folder" size={14} />
-          <span>Browse…</span>
-        </button>
+      <div class="dest-block">
+        <span class="dest-label muted">Destination folder (change for this rescue if needed)</span>
+        <div class="dest-row">
+          <input
+            type="text"
+            class="input dest-input mono"
+            placeholder={loadingDefault ? 'Resolving default folder…' : 'Destination folder path…'}
+            bind:value={dest}
+          />
+          <button type="button" class="btn" onclick={chooseFolder}>
+            <Icon name="folder" size={14} />
+            <span>Browse…</span>
+          </button>
+        </div>
       </div>
 
       {#if error}
@@ -97,11 +121,20 @@
     </div>
 
     <div class="footer">
-      <button type="button" class="btn" data-focus-initial onclick={onClose}>
-        <Icon name={result ? 'check' : 'x'} size={14} />
-        <span>{result ? 'Done' : 'Cancel'}</span>
-      </button>
-      {#if !result}
+      {#if result}
+        <button type="button" class="btn" onclick={openRescuedFolder}>
+          <Icon name="folder" size={14} />
+          <span>Open folder</span>
+        </button>
+        <button type="button" class="btn btn-primary" data-focus-initial onclick={onClose}>
+          <Icon name="check" size={14} />
+          <span>Done</span>
+        </button>
+      {:else}
+        <button type="button" class="btn" data-focus-initial onclick={onClose}>
+          <Icon name="x" size={14} />
+          <span>Cancel</span>
+        </button>
         <button type="button" class="btn btn-primary" disabled={busy || !dest.trim()} onclick={runRescue}>
           <Icon name="copy" size={14} />
           <span>{busy ? 'Copying…' : `Copy ${project.artifacts.length} files`}</span>
@@ -126,7 +159,7 @@
   }
 
   .dialog {
-    width: min(580px, 100%);
+    width: min(600px, 100%);
     background: var(--surface-solid);
     border: 1px solid var(--glass-border);
     border-radius: var(--radius-lg);
@@ -178,6 +211,19 @@
 
   .art-path {
     word-break: break-all;
+  }
+
+  .dest-block {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+
+  .dest-label {
+    font-size: var(--text-xs);
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
   }
 
   .dest-row {

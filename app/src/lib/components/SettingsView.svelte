@@ -1,6 +1,8 @@
 <script lang="ts">
+  import { onMount } from 'svelte';
   import type { AppSettings, DeleteMode, EditorEntry, Exclusion, ScanRoot } from '../types';
   import { api } from '../api';
+  import { formatBytes } from '../format';
   import Icon from './Icon.svelte';
   import Toggle from './Toggle.svelte';
 
@@ -23,6 +25,9 @@
     onChangeAutoWatch,
     onChangeStartWithWindows,
     onChangeStartMinimized,
+    onSaveDataDir,
+    onSaveRescueSettings,
+    onOpenFolder,
     onQuitApp,
   }: {
     settings: AppSettings;
@@ -43,8 +48,66 @@
     onChangeAutoWatch: (enabled: boolean) => Promise<void>;
     onChangeStartWithWindows: (enabled: boolean) => Promise<void>;
     onChangeStartMinimized: (enabled: boolean) => Promise<void>;
+    onSaveDataDir: (path: string) => Promise<void>;
+    onSaveRescueSettings: (mode: 'base' | 'inProject', baseDir: string) => Promise<void>;
+    onOpenFolder: (path: string) => Promise<void>;
     onQuitApp: () => Promise<void>;
   } = $props();
+
+  let dataDirInput = $state('');
+  let rescueBaseInput = $state('');
+  let rescueFolderPath = $state('');
+  let rescueFolderBytes = $state(0);
+
+  $effect(() => {
+    dataDirInput = settings.dataDir;
+    rescueBaseInput = settings.rescueBaseDir;
+  });
+
+  async function refreshRescueInfo() {
+    try {
+      const [path, bytes] = await api.getRescueFolderInfo();
+      rescueFolderPath = path;
+      rescueFolderBytes = bytes;
+    } catch {
+      // Ignore outside Tauri
+    }
+  }
+
+  onMount(() => {
+    void refreshRescueInfo();
+  });
+
+  async function pickDataDir() {
+    const picked = await api.pickFolder('Select OpenCargoManager data folder');
+    if (!picked) return;
+    dataDirInput = picked;
+    await onSaveDataDir(picked);
+    await refreshRescueInfo();
+  }
+
+  async function saveDataDir() {
+    await onSaveDataDir(dataDirInput.trim());
+    await refreshRescueInfo();
+  }
+
+  async function pickRescueBase() {
+    const picked = await api.pickFolder('Select base folder for rescued artifacts');
+    if (!picked) return;
+    rescueBaseInput = picked;
+    await onSaveRescueSettings(settings.rescueMode, picked);
+    await refreshRescueInfo();
+  }
+
+  async function saveRescueBase() {
+    await onSaveRescueSettings(settings.rescueMode, rescueBaseInput.trim());
+    await refreshRescueInfo();
+  }
+
+  async function changeRescueMode(mode: 'base' | 'inProject') {
+    await onSaveRescueSettings(mode, rescueBaseInput.trim());
+    await refreshRescueInfo();
+  }
 
   let newRoot = $state('');
   let newPattern = $state('');
@@ -410,6 +473,87 @@
   <section class="card section">
     <div class="section-head">
       <div>
+        <h2>Data &amp; rescue folders</h2>
+        <p class="muted">Default data folder is <code>&lt;user home&gt;\OpenCargoManager</code>. Rescued artifacts are never auto-cleaned.</p>
+      </div>
+      {#if rescueFolderPath}
+        <div class="root-actions">
+          <span class="tag tag-accent num">{formatBytes(rescueFolderBytes)} rescued</span>
+          <button type="button" class="btn btn-sm" onclick={() => void onOpenFolder(rescueFolderPath)}>
+            <Icon name="folder" size={13} />
+            <span>Open folder</span>
+          </button>
+        </div>
+      {/if}
+    </div>
+
+    <div class="add-row">
+      <input
+        type="text"
+        class="input mono"
+        placeholder="Data folder (blank = <user home>\OpenCargoManager)"
+        bind:value={dataDirInput}
+        aria-label="OpenCargoManager data folder"
+        onkeydown={(e) => e.key === 'Enter' && void saveDataDir()}
+      />
+      <button type="button" class="btn btn-sm" onclick={() => void pickDataDir()}>
+        <Icon name="folder" size={13} />
+        <span>Browse…</span>
+      </button>
+      <button type="button" class="btn btn-sm" onclick={() => void saveDataDir()}>
+        <Icon name="check" size={13} />
+        <span>Save</span>
+      </button>
+    </div>
+
+    <div class="section-head" style="padding-top: var(--space-3); border-top: 1px solid var(--line-subtle);">
+      <div>
+        <h3 style="margin: 0; font-size: var(--text-base); font-weight: 600;">Default rescue destination</h3>
+        <p class="muted">Orphaned target folders always use the base folder.</p>
+      </div>
+      <select
+        class="select"
+        value={settings.rescueMode}
+        aria-label="Default rescue destination mode"
+        onchange={(e) => void changeRescueMode((e.currentTarget as HTMLSelectElement).value as 'base' | 'inProject')}
+      >
+        <option value="base">Base folder (&lt;base&gt;\&lt;project&gt;\&lt;date&gt;\)</option>
+        <option value="inProject">Inside project (&lt;project&gt;\rescue-artifacts)</option>
+      </select>
+    </div>
+
+    {#if settings.rescueMode === 'inProject'}
+      <div class="callout-hint">
+        OpenCargoManager will not edit your <code>.gitignore</code>. Add <code>rescue-artifacts/</code> to <code>.gitignore</code> if you do not want rescued binaries committed.
+      </div>
+    {/if}
+
+    <div class="add-row">
+      <input
+        type="text"
+        class="input mono"
+        placeholder="Custom rescue base folder (blank = <data folder>\Rescued)"
+        bind:value={rescueBaseInput}
+        aria-label="Custom rescue base folder"
+        onkeydown={(e) => e.key === 'Enter' && void saveRescueBase()}
+      />
+      <button type="button" class="btn btn-sm" onclick={() => void pickRescueBase()}>
+        <Icon name="folder" size={13} />
+        <span>Browse…</span>
+      </button>
+      <button type="button" class="btn btn-sm" onclick={() => void saveRescueBase()}>
+        <Icon name="check" size={13} />
+        <span>Save</span>
+      </button>
+    </div>
+    {#if rescueFolderPath}
+      <div class="muted small mono">Active rescue base: {rescueFolderPath}</div>
+    {/if}
+  </section>
+
+  <section class="card section">
+    <div class="section-head">
+      <div>
         <h2>System tray</h2>
         <p class="muted">Keep OpenCargoManager running in the tray when closing the window. Use the tray menu to quit completely.</p>
       </div>
@@ -568,6 +712,15 @@
     font-size: var(--text-base);
     color: var(--danger);
     background: var(--danger-soft);
+    padding: var(--space-2) var(--space-3);
+    border-radius: var(--radius-sm);
+  }
+
+  .callout-hint {
+    font-size: var(--text-sm);
+    color: var(--warn);
+    background: var(--warn-soft);
+    border: 1px solid color-mix(in srgb, var(--warn) 28%, transparent);
     padding: var(--space-2) var(--space-3);
     border-radius: var(--radius-sm);
   }

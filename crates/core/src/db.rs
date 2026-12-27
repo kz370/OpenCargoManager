@@ -199,6 +199,16 @@ impl Database {
             .get_setting("start_minimized")?
             .map(|s| s == "true" || s == "1")
             .unwrap_or(false);
+        let data_dir = self.get_setting("data_dir")?.unwrap_or_else(|| {
+            crate::cleaner::default_data_dir()
+                .to_string_lossy()
+                .to_string()
+        });
+        let rescue_mode = self
+            .get_setting("rescue_mode")?
+            .filter(|m| m == "base" || m == "inProject")
+            .unwrap_or_else(|| "base".to_string());
+        let rescue_base_dir = self.get_setting("rescue_base_dir")?.unwrap_or_default();
         let auto_clean = self
             .get_setting("auto_clean_config")?
             .and_then(|json| serde_json::from_str::<AutoCleanConfig>(&json).ok())
@@ -211,6 +221,9 @@ impl Database {
             auto_watch,
             start_with_windows,
             start_minimized,
+            data_dir,
+            rescue_mode,
+            rescue_base_dir,
             auto_clean,
             cargo_home,
             rustup_home,
