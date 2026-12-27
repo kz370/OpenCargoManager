@@ -277,6 +277,7 @@
   .table-wrap {
     flex: 1;
     overflow-y: auto;
+    overflow-x: hidden;
     background: transparent;
   }
 
@@ -287,6 +288,7 @@
 
   .data-table {
     width: 100%;
+    table-layout: fixed;
     border-collapse: collapse;
   }
 
@@ -348,7 +350,7 @@
   }
 
   .col-name {
-    max-width: 340px;
+    min-width: 0;
   }
 
   .name-line {

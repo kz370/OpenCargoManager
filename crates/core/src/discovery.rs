@@ -178,7 +178,7 @@ where
             }
 
             scanned_dirs += 1;
-            if scanned_dirs % 25 == 1 {
+            if scanned_dirs % 100 == 1 {
                 on_progress(ScanProgressEvent {
                     phase: "discovering".into(),
                     scanned_dirs,

@@ -43,6 +43,8 @@ impl Database {
             r#"
             PRAGMA foreign_keys = ON;
             PRAGMA journal_mode = WAL;
+            PRAGMA busy_timeout = 5000;
+            PRAGMA synchronous = NORMAL;
 
             CREATE TABLE IF NOT EXISTS scan_roots (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,

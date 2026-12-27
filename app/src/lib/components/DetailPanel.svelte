@@ -272,9 +272,7 @@
     flex-shrink: 0;
     height: 100%;
     overflow-y: auto;
-    background: var(--glass-bg);
-    backdrop-filter: blur(12px) saturate(140%);
-    -webkit-backdrop-filter: blur(12px) saturate(140%);
+    background: var(--surface);
     border-left: 1px solid var(--glass-border);
     padding: 18px;
     display: flex;

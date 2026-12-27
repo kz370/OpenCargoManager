@@ -5,3 +5,5 @@ Files Processed: 47
 
 ## Log
 - 2026-12-27: Initialized `specs/` baseline covering Phases 1–4, incremental update-in-place rescanning, frameless UI, system tray, `notify` watcher, Inno Setup installer, release scripts, root GitHub Pages site, and tag/manual workflows (47/47 files cataloged).
+- 2026-12-27: Fixed UI freezes by moving heavy/DB Tauri commands to `async` `spawn_blocking`, adding 4 s debounce + 10 s cooldown + lock-skip to watcher, enabling SQLite `busy_timeout = 5000` / `synchronous = NORMAL`, batching `scan:item` via `requestAnimationFrame`, debouncing `watch:updated`, throttling `scan:progress`, and removing heavy CSS blur / `background-attachment: fixed` (47/47 files processed).
+- 2026-12-27: Set window size to `1240×780` (min `1120×680`) and fixed-layout `ProjectsView` table (`overflow-x: hidden`) to prevent horizontal scrolling (47/47 files processed).

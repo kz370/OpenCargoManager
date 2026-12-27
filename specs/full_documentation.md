@@ -26,7 +26,7 @@ Local-only desktop app and CLI showing what Rust build outputs and caches occupy
 
 ### Tauri Host (`app/src-tauri/src/`)
 - `main.rs` — Windows subsystem launcher delegating to `open_cargo_manager_lib::run`.
-- `lib.rs` — Manages `AppState`, system tray icon/menu (`Open` / `Quit`), `CloseRequested` hide-to-tray behavior, frameless window permissions, `notify` watcher debounced **per project root** (1.8 s), 15-minute auto-clean scheduler (off by default), Windows startup registry toggle (`HKCU\...\Run`), and IPC commands/events.
+- `lib.rs` — Manages `AppState`, system tray icon/menu (`Open` / `Quit`), `CloseRequested` hide-to-tray behavior, frameless window permissions (`1240×780` default, `1120×680` minimum so nothing horizontally scrolls), `notify` watcher debounced **per project root** (4 s debounce, 10 s per-project cooldown, skips locked active builds), 15-minute auto-clean scheduler (off by default), Windows startup registry toggle (`HKCU\...\Run`), and async `spawn_blocking` IPC commands for all heavy/DB/disk operations so the UI main thread never freezes.
 
 ### UI (`app/src/`)
 - `main.ts` / `app.css` — Locally bundled **Inter** & **JetBrains Mono**, frosted-glass static chrome (`glass-chrome`), unified control heights (`--control-h: 36px`, `--control-h-sm: 32px`), custom chevron padding on `.select`, light/dark tokens, and `prefers-reduced-motion`.

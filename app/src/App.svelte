@@ -145,6 +145,35 @@
 
   let unlisteners: UnlistenFn[] = [];
   let mediaQuery: MediaQueryList | null = null;
+  let refreshTimer: ReturnType<typeof setTimeout> | null = null;
+  let pendingScanItems: ProjectRecord[] = [];
+  let scanFlushFrame: number | null = null;
+
+  function scheduleRefreshData(delayMs = 500) {
+    if (refreshTimer) clearTimeout(refreshTimer);
+    refreshTimer = setTimeout(() => {
+      refreshTimer = null;
+      void refreshData();
+    }, delayMs);
+  }
+
+  function flushPendingScanItems() {
+    scanFlushFrame = null;
+    if (pendingScanItems.length === 0) return;
+    const batch = pendingScanItems;
+    pendingScanItems = [];
+    const copy = [...projects];
+    for (const proj of batch) {
+      const idx = copy.findIndex(
+        (p) =>
+          (proj.id > 0 && p.id === proj.id) ||
+          p.targetPath.toLowerCase() === proj.targetPath.toLowerCase()
+      );
+      if (idx >= 0) copy[idx] = proj;
+      else copy.push(proj);
+    }
+    projects = copy;
+  }
 
   function applyTheme(theme: string) {
     let resolved = theme;
@@ -231,21 +260,16 @@
           scanProgress = ev;
         }),
         api.onScanItem((proj) => {
-          // Update rows in place by stable ID or targetPath without clearing the list.
-          const idx = projects.findIndex(
-            (p) => (proj.id > 0 && p.id === proj.id) || p.targetPath.toLowerCase() === proj.targetPath.toLowerCase()
-          );
-          if (idx >= 0) {
-            const copy = [...projects];
-            copy[idx] = proj;
-            projects = copy;
-          } else {
-            projects = [...projects, proj];
+          // Batch incoming rows into one animation frame so large scans stay buttery smooth.
+          pendingScanItems.push(proj);
+          if (scanFlushFrame === null) {
+            scanFlushFrame = requestAnimationFrame(flushPendingScanItems);
           }
         }),
         api.onScanDone(async (ev) => {
           scanning = false;
           scanProgress = null;
+          flushPendingScanItems();
           // Preserve selectedItemIds, sort, filter, scroll position, and open detail panel!
           await refreshData();
           // Drop only IDs that genuinely no longer exist after a completed scan.
@@ -274,8 +298,8 @@
           selectedItemIds = new Set();
           await refreshData();
         }),
-        api.onWatchUpdated(async () => {
-          await refreshData();
+        api.onWatchUpdated(() => {
+          scheduleRefreshData(600);
         }),
         api.onCacheUpdated(async () => {
           cacheItems = await api.listCacheItems();
@@ -312,6 +336,8 @@
   onDestroy(() => {
     window.removeEventListener('resize', handleResize);
     window.removeEventListener('keydown', handleKeydown);
+    if (refreshTimer) clearTimeout(refreshTimer);
+    if (scanFlushFrame !== null) cancelAnimationFrame(scanFlushFrame);
     for (const u of unlisteners) u();
   });
 

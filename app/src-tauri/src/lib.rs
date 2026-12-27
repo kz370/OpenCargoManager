@@ -89,16 +89,17 @@ fn sync_watcher(state: &AppState) {
 }
 
 /// Background debounce worker that refreshes ONLY the single project affected by watcher events.
+/// Uses a 4-second debounce and 10-second per-project cooldown so active builds never thrash CPU/UI.
 fn spawn_watch_worker(app: AppHandle, engine: Arc<Engine>, rx: mpsc::Receiver<PathBuf>) {
     std::thread::spawn(move || {
         let mut pending: HashMap<PathBuf, Instant> = HashMap::new();
-        let debounce = Duration::from_millis(1800);
+        let mut last_refreshed: HashMap<PathBuf, Instant> = HashMap::new();
+        let debounce = Duration::from_secs(4);
+        let cooldown = Duration::from_secs(10);
 
         loop {
-            match rx.recv_timeout(Duration::from_millis(500)) {
+            match rx.recv_timeout(Duration::from_millis(750)) {
                 Ok(path) => {
-                    // Debounce per owning project root, NOT per changed file path,
-                    // so one build touching many files triggers a single refresh.
                     if let Some(project_root) =
                         ocm_core::engine::resolve_project_root_from_event(&path)
                     {
@@ -112,7 +113,14 @@ fn spawn_watch_worker(app: AppHandle, engine: Arc<Engine>, rx: mpsc::Receiver<Pa
             let now = Instant::now();
             let ready: Vec<PathBuf> = pending
                 .iter()
-                .filter(|(_, ts)| now.duration_since(**ts) >= debounce)
+                .filter(|(p, ts)| {
+                    let debounced = now.duration_since(**ts) >= debounce;
+                    let cooled = last_refreshed
+                        .get(*p)
+                        .map(|lr| now.duration_since(*lr) >= cooldown)
+                        .unwrap_or(true);
+                    debounced && cooled
+                })
                 .map(|(p, _)| p.clone())
                 .collect();
 
@@ -121,6 +129,7 @@ fn spawn_watch_worker(app: AppHandle, engine: Arc<Engine>, rx: mpsc::Receiver<Pa
             }
             for p in &ready {
                 pending.remove(p);
+                last_refreshed.insert(p.clone(), now);
             }
 
             let auto_watch = engine.get_settings().map(|s| s.auto_watch).unwrap_or(false);
@@ -131,6 +140,14 @@ fn spawn_watch_worker(app: AppHandle, engine: Arc<Engine>, rx: mpsc::Receiver<Pa
 
             let mut refreshed_any = false;
             for project_root in ready {
+                // Skip heavy re-sizing while a Cargo lock is actively held (build in progress).
+                let target_candidate = project_root.join("target");
+                if target_candidate.is_dir()
+                    && ocm_core::safety::check_cargo_locks_in_dir(&target_candidate).is_some()
+                {
+                    pending.insert(project_root, Instant::now());
+                    continue;
+                }
                 if let Ok(Some(proj)) = engine.refresh_project_path(&project_root) {
                     let _ = app.emit("scan:item", proj);
                     refreshed_any = true;
@@ -268,20 +285,25 @@ fn set_project_settings(
 }
 
 #[tauri::command]
-fn evaluate_rules(state: State<'_, AppState>) -> Result<RuleReport, String> {
-    state.engine.evaluate_rules().map_err(map_err)
+async fn evaluate_rules(state: State<'_, AppState>) -> Result<RuleReport, String> {
+    let engine = Arc::clone(&state.engine);
+    tauri::async_runtime::spawn_blocking(move || engine.evaluate_rules().map_err(map_err))
+        .await
+        .map_err(map_err)?
 }
 
 #[tauri::command]
-fn run_auto_clean(
+async fn run_auto_clean(
     app: AppHandle,
     state: State<'_, AppState>,
     dry_run: bool,
 ) -> Result<AutoCleanRunResult, String> {
-    let result = state
-        .engine
-        .run_auto_clean(dry_run, |_| {})
-        .map_err(map_err)?;
+    let engine = Arc::clone(&state.engine);
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        engine.run_auto_clean(dry_run, |_| {}).map_err(map_err)
+    })
+    .await
+    .map_err(map_err)??;
     if !dry_run && result.summary.is_some() {
         let _ = app.emit("auto:done", &result);
         let _ = app.emit("watch:updated", ());
@@ -444,40 +466,51 @@ fn cancel_scan(state: State<'_, AppState>) {
 }
 
 #[tauri::command]
-fn list_projects(
+async fn list_projects(
     state: State<'_, AppState>,
     filter: Option<ProjectFilter>,
 ) -> Result<Vec<ProjectRecord>, String> {
-    state
-        .engine
-        .list_projects(&filter.unwrap_or_default())
+    let engine = Arc::clone(&state.engine);
+    let f = filter.unwrap_or_default();
+    tauri::async_runtime::spawn_blocking(move || engine.list_projects(&f).map_err(map_err))
+        .await
+        .map_err(map_err)?
+}
+
+#[tauri::command]
+async fn list_cache_items(state: State<'_, AppState>) -> Result<Vec<Item>, String> {
+    let engine = Arc::clone(&state.engine);
+    tauri::async_runtime::spawn_blocking(move || engine.list_cache_items().map_err(map_err))
+        .await
+        .map_err(map_err)?
+}
+
+#[tauri::command]
+async fn list_toolchains(state: State<'_, AppState>) -> Result<Vec<ToolchainInfo>, String> {
+    let engine = Arc::clone(&state.engine);
+    tauri::async_runtime::spawn_blocking(move || engine.list_toolchains())
+        .await
         .map_err(map_err)
 }
 
 #[tauri::command]
-fn list_cache_items(state: State<'_, AppState>) -> Result<Vec<Item>, String> {
-    state.engine.list_cache_items().map_err(map_err)
-}
-
-#[tauri::command]
-fn list_toolchains(state: State<'_, AppState>) -> Vec<ToolchainInfo> {
-    state.engine.list_toolchains()
-}
-
-#[tauri::command]
-fn get_breakdown(
+async fn get_breakdown(
     state: State<'_, AppState>,
     include_toolchains: Option<bool>,
 ) -> Result<DiskUsageBreakdown, String> {
-    state
-        .engine
-        .get_breakdown(include_toolchains.unwrap_or(true))
-        .map_err(map_err)
+    let engine = Arc::clone(&state.engine);
+    let inc = include_toolchains.unwrap_or(true);
+    tauri::async_runtime::spawn_blocking(move || engine.get_breakdown(inc).map_err(map_err))
+        .await
+        .map_err(map_err)?
 }
 
 #[tauri::command]
-fn build_plan(state: State<'_, AppState>, item_ids: Vec<u64>) -> Result<CleanPlan, String> {
-    state.engine.build_plan(&item_ids).map_err(map_err)
+async fn build_plan(state: State<'_, AppState>, item_ids: Vec<u64>) -> Result<CleanPlan, String> {
+    let engine = Arc::clone(&state.engine);
+    tauri::async_runtime::spawn_blocking(move || engine.build_plan(&item_ids).map_err(map_err))
+        .await
+        .map_err(map_err)?
 }
 
 #[tauri::command]
@@ -520,20 +553,29 @@ fn run_plan(app: AppHandle, state: State<'_, AppState>, plan_id: u64) -> Result<
 }
 
 #[tauri::command]
-fn rescue_artifacts(
+async fn rescue_artifacts(
     state: State<'_, AppState>,
     project_id: u64,
     dest: String,
 ) -> Result<RescueResult, String> {
-    state
-        .engine
-        .rescue_artifacts(project_id, &PathBuf::from(dest))
-        .map_err(map_err)
+    let engine = Arc::clone(&state.engine);
+    tauri::async_runtime::spawn_blocking(move || {
+        engine
+            .rescue_artifacts(project_id, &PathBuf::from(dest))
+            .map_err(map_err)
+    })
+    .await
+    .map_err(map_err)?
 }
 
 #[tauri::command]
-fn list_cleanup_history(state: State<'_, AppState>) -> Result<Vec<CleanupHistoryRecord>, String> {
-    state.engine.list_cleanup_history().map_err(map_err)
+async fn list_cleanup_history(
+    state: State<'_, AppState>,
+) -> Result<Vec<CleanupHistoryRecord>, String> {
+    let engine = Arc::clone(&state.engine);
+    tauri::async_runtime::spawn_blocking(move || engine.list_cleanup_history().map_err(map_err))
+        .await
+        .map_err(map_err)?
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
