@@ -789,6 +789,8 @@
       active={activeTab}
       {compact}
       projectCount={projects.length}
+      theme={settings.theme}
+      onCycleTheme={(next) => void changeTheme(next)}
       onSelect={(tab) => (activeTab = tab)}
     />
 

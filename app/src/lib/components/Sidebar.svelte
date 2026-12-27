@@ -7,12 +7,22 @@
     onSelect,
     projectCount = 0,
     compact = false,
+    theme = 'system',
+    onCycleTheme,
   }: {
     active: NavTab;
     onSelect: (tab: NavTab) => void;
     projectCount?: number;
     compact?: boolean;
+    theme?: string;
+    onCycleTheme?: (next: 'light' | 'dark' | 'system') => void;
   } = $props();
+
+  const themeMeta = $derived.by((): { label: string; icon: IconName; next: 'light' | 'dark' | 'system'; nextLabel: string } => {
+    if (theme === 'light') return { label: 'Light', icon: 'sun', next: 'dark', nextLabel: 'Dark' };
+    if (theme === 'dark') return { label: 'Dark', icon: 'moon', next: 'system', nextLabel: 'System' };
+    return { label: 'System', icon: 'monitor', next: 'light', nextLabel: 'Light' };
+  });
 
   const items: { id: NavTab; label: string; icon: IconName }[] = [
     { id: 'overview', label: 'Overview', icon: 'overview' },
@@ -48,12 +58,30 @@
     {/each}
   </div>
 
-  {#if !compact}
-    <div class="footer">
-      <Icon name="lock" size={12} />
-      <span class="local-pill">Local only · no telemetry</span>
-    </div>
-  {/if}
+  <div class="bottom-area">
+    {#if onCycleTheme}
+      <button
+        type="button"
+        class={['theme-btn', compact && 'compact-btn']}
+        aria-label="Theme: {themeMeta.label}. Switch to {themeMeta.nextLabel}."
+        data-tooltip="Theme: {themeMeta.label} (click for {themeMeta.nextLabel})"
+        onclick={() => onCycleTheme(themeMeta.next)}
+      >
+        <Icon name={themeMeta.icon} size={14} />
+        {#if !compact}
+          <span class="theme-label">{themeMeta.label}</span>
+          <span class="theme-hint muted">{themeMeta.nextLabel} →</span>
+        {/if}
+      </button>
+    {/if}
+
+    {#if !compact}
+      <div class="footer">
+        <Icon name="lock" size={12} />
+        <span class="local-pill">Local only · no telemetry</span>
+      </div>
+    {/if}
+  </div>
 </nav>
 
 <style>
@@ -143,8 +171,52 @@
     border-color: color-mix(in srgb, var(--accent) 22%, transparent);
   }
 
-  .footer {
+  .bottom-area {
     margin-top: auto;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    width: 100%;
+  }
+
+  .theme-btn {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    height: var(--control-h-sm);
+    padding: 0 10px;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--line);
+    background: var(--surface-alt);
+    color: var(--text);
+    font-size: var(--text-sm);
+    font-weight: 500;
+    cursor: pointer;
+    text-align: left;
+    transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
+  }
+
+  .theme-btn:hover {
+    background: var(--surface-hover);
+    border-color: color-mix(in srgb, var(--accent) 34%, transparent);
+    color: var(--accent);
+  }
+
+  .theme-btn.compact-btn {
+    justify-content: center;
+    padding: 0;
+  }
+
+  .theme-label {
+    flex: 1;
+  }
+
+  .theme-hint {
+    font-size: var(--text-xs);
+  }
+
+  .footer {
     padding: 10px var(--space-2) 2px;
     border-top: 1px solid var(--line-subtle);
     display: flex;
