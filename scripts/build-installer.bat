@@ -95,8 +95,12 @@ if not exist "%UI%\dist\index.html" (
 
 echo [2/4] Building release executables (%JOBS% build jobs)...
 pushd "%ROOT%"
-cargo build -p %CARGO_PKG% -p %CLI_PKG% --release --jobs %JOBS%
+cargo build -p %CARGO_PKG% --release --features custom-protocol --jobs %JOBS%
 set "BUILD_ERR=%ERRORLEVEL%"
+if "%BUILD_ERR%"=="0" (
+  cargo build -p %CLI_PKG% --release --jobs %JOBS%
+  set "BUILD_ERR=%ERRORLEVEL%"
+)
 popd
 if not "%BUILD_ERR%"=="0" (
   echo [x] Problem: cargo build failed.

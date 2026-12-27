@@ -62,7 +62,13 @@ jobs:
           pnpm install --frozen-lockfile
           pnpm build
       - name: Build release executables (ocm.exe & ocmc.exe)
-        run: cargo build -p open-cargo-manager -p ocm-cli --release
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "app\dist\index.html")) { throw "app/dist/index.html missing before Rust build." }
+          cargo build -p open-cargo-manager --release --features custom-protocol
+          if ($LASTEXITCODE -ne 0) { throw "Failed to build ocm.exe" }
+          cargo build -p ocm-cli --release
+          if ($LASTEXITCODE -ne 0) { throw "Failed to build ocmc.exe" }
       - name: Stage binaries
         shell: pwsh
         run: |
