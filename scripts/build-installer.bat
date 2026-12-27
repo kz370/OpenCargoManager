@@ -147,21 +147,30 @@ if errorlevel 1 (
 
 :verify
 set "SETUP=%DIST%\%APPNAME%-%VERSION%-setup.exe"
+set "PORTABLE=%DIST%\%APPNAME%-%VERSION%-portable-win-x64.zip"
 if not exist "%STAGED%" (echo [x] Missing "%STAGED%" & goto :fail)
 if not exist "%STAGED_CLI%" (echo [x] Missing "%STAGED_CLI%" & goto :fail)
 if defined ISCC if not exist "%SETUP%" (echo [x] Missing "%SETUP%" & goto :fail)
 
+echo [+] Creating portable archive...
+powershell -NoProfile -Command "$p=Join-Path $env:TEMP 'ocm-portable'; if (Test-Path $p) { Remove-Item $p -Recurse -Force }; New-Item -ItemType Directory -Force -Path $p | Out-Null; Copy-Item '%STAGED%','%STAGED_CLI%' -Destination $p -Force; Get-ChildItem '%DIST%\*.dll' -ErrorAction SilentlyContinue | Copy-Item -Destination $p -Force; if (Test-Path '%PORTABLE%') { Remove-Item '%PORTABLE%' -Force }; Compress-Archive -Path \"$p\*\" -DestinationPath '%PORTABLE%' -CompressionLevel Optimal"
+if errorlevel 1 (
+  echo [x] Problem: could not create portable zip.
+  goto :fail
+)
+
 echo.
 echo       Artifacts:
-for %%f in ("%STAGED%" "%STAGED_CLI%") do echo       %%~nxf - %%~zf bytes
+for %%f in ("%STAGED%" "%STAGED_CLI%" "%PORTABLE%") do if exist "%%~f" echo       %%~nxf - %%~zf bytes
 if exist "%SETUP%" for %%f in ("%SETUP%") do echo       %%~nxf - %%~zf bytes
 echo.
 echo       SHA-256:
-for %%f in ("%STAGED%" "%STAGED_CLI%") do call :show_hash "%%~f"
+for %%f in ("%STAGED%" "%STAGED_CLI%" "%PORTABLE%") do if exist "%%~f" call :show_hash "%%~f"
 if exist "%SETUP%" call :show_hash "%SETUP%"
 echo.
 echo === Done: %APPNAME% %VERSION% ===
 echo     Run:       "%STAGED%"
+echo     Portable:  "%PORTABLE%"
 if exist "%SETUP%" echo     Installer: "%SETUP%"
 echo     Publish:   scripts\upload-release.bat v%VERSION%
 echo.

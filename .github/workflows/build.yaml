@@ -109,10 +109,22 @@ jobs:
         run: |
           & "$env:ISCC" /Q "/DAppVersion=$env:VERSION" "/DSourceExe=$env:DIST\ocm.exe" "/DLibDir=$env:DIST" "/DOutputDir=$env:DIST" "installer\open-cargo-manager.iss"
           if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed with exit code $LASTEXITCODE" }
+      - name: Package portable ZIP
+        shell: pwsh
+        run: |
+          $zipName = "OpenCargoManager-$env:VERSION-portable-win-x64.zip"
+          $zipPath = Join-Path $env:DIST $zipName
+          $portableDir = Join-Path $env:RUNNER_TEMP "ocm-portable-$env:VERSION"
+          if (Test-Path $portableDir) { Remove-Item $portableDir -Recurse -Force }
+          New-Item -ItemType Directory -Force -Path $portableDir | Out-Null
+          Copy-Item "$env:DIST\ocm.exe", "$env:DIST\ocmc.exe" -Destination $portableDir -Force
+          Get-ChildItem "$env:DIST\*.dll" -ErrorAction SilentlyContinue | Copy-Item -Destination $portableDir -Force
+          if (Test-Path $zipPath) { Remove-Item $zipPath -Force }
+          Compress-Archive -Path "$portableDir\*" -DestinationPath $zipPath -CompressionLevel Optimal
       - name: Generate SHA256SUMS.txt
         shell: pwsh
         run: |
-          $files = Get-ChildItem "$env:DIST\*.exe" | Sort-Object Name
+          $files = Get-ChildItem "$env:DIST\*" -File | Where-Object { $_.Extension -in '.exe','.zip','.dll' } | Sort-Object Name
           $lines = foreach ($f in $files) {
             $h = (Get-FileHash -Algorithm SHA256 $f.FullName).Hash.ToLower()
             "$h  $($f.Name)"
