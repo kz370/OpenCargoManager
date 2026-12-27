@@ -157,12 +157,12 @@
             </div>
             <button
               type="button"
-              class={['btn', 'btn-sm', copiedId === entry.id && 'btn-copied']}
-              aria-label="Copy command {entry.cmd}"
+              class={['btn', 'btn-sm', 'btn-icon-only', copiedId === entry.id && 'btn-copied']}
+              title={copiedId === entry.id ? 'Copied' : 'Copy command'}
+              aria-label={copiedId === entry.id ? `Copied ${entry.cmd}` : `Copy command ${entry.cmd}`}
               onclick={() => void copyCommand(entry)}
             >
-              <Icon name={copiedId === entry.id ? 'check' : 'copy'} size={13} />
-              <span>{copiedId === entry.id ? 'Copied' : 'Copy'}</span>
+              <Icon name={copiedId === entry.id ? 'check' : 'copy'} size={14} />
             </button>
           </div>
         {/each}
