@@ -1818,10 +1818,17 @@
     vertical-align: middle;
   }
 
-  .col-check {
-    width: 40px;
-    padding-right: 0 !important;
+  .data-table thead th.col-check,
+  .data-table td.col-check {
+    width: 44px;
+    padding-left: 0;
+    padding-right: 0;
     text-align: center;
+    vertical-align: middle;
+  }
+
+  .col-check :global(.tt-wrap) {
+    vertical-align: middle;
   }
 
   .sel-chip {
