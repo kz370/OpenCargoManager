@@ -1,0 +1,446 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>OpenCargoManager — See what Rust is using on your disk</title>
+    <meta
+      name="description"
+      content="A calm, local-only desktop app and CLI that shows what Rust build outputs and caches are using on your disk, what is safe to remove, and what removing it costs."
+    />
+    <link rel="canonical" href="./" />
+    <link rel="icon" href="website/assets/img/logo.svg" type="image/svg+xml" />
+    <meta name="theme-color" content="#0A746E" />
+    <meta property="og:title" content="OpenCargoManager — See what Rust is using on your disk" />
+    <meta property="og:type" content="website" />
+    <meta property="og:image" content="website/assets/img/logo.svg" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="website/styles.css" />
+  </head>
+  <body>
+    <header class="nav glass">
+      <div class="container nav-inner">
+        <a href="#top" class="brand">
+          <img src="website/assets/img/logo.svg" alt="" width="28" height="28" style="border-radius: 7px;" />
+          <span>OpenCargoManager</span>
+        </a>
+
+        <nav aria-label="Main">
+          <ul class="nav-links" id="nav-links">
+            <li><a href="#features">Features</a></li>
+            <li><a href="#ratings">Safety ratings</a></li>
+            <li><a href="#rules">Rules</a></li>
+            <li><a href="#cli">CLI</a></li>
+            <li class="nav__dropdown" id="nav-projects">
+              <button
+                type="button"
+                class="nav__dropbtn"
+                id="projects-btn"
+                aria-expanded="false"
+                aria-controls="projects-menu"
+              >
+                My projects
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="m6 9 6 6 6-6" />
+                </svg>
+              </button>
+              <div class="nav__menu" id="projects-menu" hidden>
+                <a href="https://kz370.github.io/OpenLocalServer/" target="_blank" rel="noopener noreferrer">
+                  <img src="website/assets/more-projects/open-local-server.webp" alt="" width="24" height="24" />
+                  <span>Open Local Server</span>
+                </a>
+                <a href="https://kz370.github.io/OpenLocalAssistant/" target="_blank" rel="noopener noreferrer">
+                  <img src="website/assets/more-projects/open-local-assistant.webp" alt="" width="24" height="24" />
+                  <span>Open Local Assistant</span>
+                </a>
+                <a href="https://kz370.github.io/OpenLocalDictation/" target="_blank" rel="noopener noreferrer">
+                  <img src="website/assets/more-projects/open-local-dictation.webp" alt="" width="24" height="24" />
+                  <span>Open Local Dictation</span>
+                </a>
+              </div>
+            </li>
+          </ul>
+        </nav>
+
+        <div class="nav-actions">
+          <button
+            type="button"
+            id="theme-toggle"
+            class="btn btn-ghost btn-icon"
+            aria-label="Toggle color theme"
+            title="Toggle light/dark theme"
+          >
+            <svg class="icon-sun" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round">
+              <circle cx="8" cy="8" r="3" />
+              <path d="M8 1.5v1.5M8 13v1.5M1.5 8H3M13 8h1.5M3.4 3.4l1.1 1.1M11.5 11.5l1.1 1.1M12.6 3.4l-1.1 1.1M4.5 11.5l-1.1 1.1" />
+            </svg>
+            <svg class="icon-moon" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M13.2 9.8A5.5 5.5 0 016.2 2.8a5.5 5.5 0 107 7z" />
+            </svg>
+          </button>
+          <a
+            href="https://github.com/kz370/OpenCargoManager"
+            class="btn btn-primary"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            <svg viewBox="0 0 16 16" width="15" height="15" fill="currentColor" aria-hidden="true">
+              <path d="M8 .2a8 8 0 00-2.53 15.59c.4.07.55-.17.55-.38v-1.35c-2.23.48-2.7-1.07-2.7-1.07-.36-.92-.89-1.17-.89-1.17-.73-.5.06-.49.06-.49.8.06 1.23.83 1.23.83.71 1.22 1.87.87 2.33.66.07-.52.28-.87.5-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.22 2.2.82a7.6 7.6 0 014 0c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.28.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48v2.2c0 .21.15.46.55.38A8 8 0 008 .2z" />
+            </svg>
+            <span>GitHub</span>
+          </a>
+        </div>
+      </div>
+    </header>
+
+    <main id="top">
+      <section class="hero container">
+        <div class="hero-copy">
+          <div class="eyebrow">
+            <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+              <rect x="3.5" y="7" width="9" height="6.2" rx="1.2" />
+              <path d="M5.5 7V5a2.5 2.5 0 015 0v2" stroke-linecap="round" />
+            </svg>
+            <span>Local only · Built with Rust, Tauri 2 &amp; Svelte 5</span>
+          </div>
+          <h1>See what Rust is using on your disk.</h1>
+          <p class="hero-sub">
+            Deleting <code>target</code> folders by hand is blunt. OpenCargoManager inspects your
+            projects, caches, and toolchains, explains what removing each item will cost, rescues
+            built installers first, and never deletes without a verified preview.
+          </p>
+          <div class="hero-cta">
+            <a
+              href="https://github.com/kz370/OpenCargoManager/releases"
+              class="btn btn-primary btn-lg"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M8 2.5v7.5M5 7l3 3 3-3M2.5 12.5h11" />
+              </svg>
+              <span>Download releases</span>
+            </a>
+            <a href="#cli" class="btn btn-lg">
+              <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M3 4.5l3.5 3.5L3 11.5M8 11.5h5" />
+              </svg>
+              <span>Use the CLI</span>
+            </a>
+          </div>
+          <div class="hero-meta muted">
+            Windows, Linux &amp; macOS core · Zero telemetry · No account
+          </div>
+        </div>
+
+        <div class="app-preview glass" aria-label="Interactive OpenCargoManager preview">
+          <div class="preview-titlebar">
+            <div class="preview-brand">
+              <span class="mini-mark" aria-hidden="true">
+                <span style="background: var(--seg-build); flex: 3;"></span>
+                <span style="background: var(--seg-registry); flex: 2;"></span>
+                <span style="background: var(--seg-git); flex: 1;"></span>
+              </span>
+              <span>OpenCargoManager</span>
+            </div>
+            <div class="win-dots" aria-hidden="true">
+              <span>—</span><span>□</span><span>×</span>
+            </div>
+          </div>
+
+          <div class="preview-body">
+            <div class="preview-hero">
+              <div>
+                <div class="preview-total num">84.2 GB</div>
+                <div class="preview-sub muted">
+                  used by Rust · <span class="accent-text">9.4 GB safe to remove</span>
+                </div>
+              </div>
+              <div class="preview-selected num" id="preview-selected-pill">
+                <span id="selected-summary">12.4 GB selected</span>
+              </div>
+            </div>
+
+            <div class="disk-strip" role="img" aria-label="Disk usage segments">
+              <span class="seg" style="width: 63%; background: var(--seg-build);" title="Build output: 53.1 GB"></span>
+              <span class="seg" style="width: 21%; background: var(--seg-registry);" title="Registry cache: 17.7 GB"></span>
+              <span class="seg" style="width: 6%; background: var(--seg-git);" title="Git cache: 5.0 GB"></span>
+              <span class="seg" style="width: 10%; background: var(--seg-toolchain);" title="Toolchains: 8.4 GB"></span>
+            </div>
+
+            <div class="strip-legend">
+              <span><i style="background: var(--seg-build);"></i>Build <b class="num">53.1 GB</b></span>
+              <span><i style="background: var(--seg-registry);"></i>Registry <b class="num">17.7 GB</b></span>
+              <span><i style="background: var(--seg-git);"></i>Git <b class="num">5.0 GB</b></span>
+              <span><i style="background: var(--seg-toolchain);"></i>Toolchains <b class="num">8.4 GB</b></span>
+            </div>
+
+            <div class="preview-list" id="mock-list">
+              <div class="mock-row" data-bytes="12.4" data-checked="true">
+                <button type="button" class="toggle on" role="switch" aria-checked="true" aria-label="Toggle my-tauri-app">
+                  <span class="thumb"></span>
+                </button>
+                <div class="mock-info">
+                  <div class="mock-name">my-tauri-app <span class="chip">Tauri</span></div>
+                  <div class="mock-path mono muted">D:\dev\my-tauri-app\src-tauri\target</div>
+                </div>
+                <span class="badge badge-slow">Slow rebuild</span>
+                <span class="mock-size num">12.4 GB</span>
+              </div>
+
+              <div class="mock-row" data-bytes="4.8" data-checked="false">
+                <button type="button" class="toggle" role="switch" aria-checked="false" aria-label="Toggle incremental caches">
+                  <span class="thumb"></span>
+                </button>
+                <div class="mock-info">
+                  <div class="mock-name">debug/incremental <span class="chip">6 projects</span></div>
+                  <div class="mock-path mono muted">Recreated automatically on next build</div>
+                </div>
+                <span class="badge badge-safe">Safe</span>
+                <span class="mock-size num">4.8 GB</span>
+              </div>
+
+              <div class="mock-row locked" data-bytes="0" data-checked="false">
+                <button type="button" class="toggle" role="switch" aria-checked="false" disabled aria-label="cargo-tools in use">
+                  <span class="thumb"></span>
+                </button>
+                <div class="mock-info">
+                  <div class="mock-name">cargo-tools</div>
+                  <div class="mock-path mono muted">Lock held by active cargo build</div>
+                </div>
+                <span class="badge badge-busy">In use</span>
+                <span class="mock-size num">2.1 GB</span>
+              </div>
+
+              <div class="mock-row" data-bytes="4.6" data-checked="false">
+                <button type="button" class="toggle" role="switch" aria-checked="false" aria-label="Toggle registry/src">
+                  <span class="thumb"></span>
+                </button>
+                <div class="mock-info">
+                  <div class="mock-name">registry/src</div>
+                  <div class="mock-path mono muted">Unpacked again from local registry/cache</div>
+                </div>
+                <span class="badge badge-safe">Safe</span>
+                <span class="mock-size num">4.6 GB</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="features" class="section container">
+        <div class="section-head">
+          <h2>Built like a workshop instrument</h2>
+          <p class="muted">Every detail is designed to stay fast, honest, and impossible to misuse.</p>
+        </div>
+
+        <div class="card-grid">
+          <article class="card feature-card">
+            <div class="icon-box">
+              <svg viewBox="0 0 16 16" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M2 4.5a1 1 0 011-1h3.2l1.3 1.5H13a1 1 0 011 1v6.2a1 1 0 01-1 1H3a1 1 0 01-1-1V4.5z" />
+              </svg>
+            </div>
+            <h3>Smart project discovery</h3>
+            <p class="muted">
+              Finds plain crates, workspaces, Tauri apps, custom <code>target-dir</code> configs,
+              shared targets, and orphaned build folders—while keeping clean projects visible and
+              ignoring Maven targets and symlinks.
+            </p>
+          </article>
+
+          <article class="card feature-card">
+            <div class="icon-box">
+              <svg viewBox="0 0 16 16" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M1.8 8S4.2 3.8 8 3.8 14.2 8 14.2 8 11.8 12.2 8 12.2 1.8 8 1.8 8z" />
+                <circle cx="8" cy="8" r="1.8" />
+              </svg>
+            </div>
+            <h3>Preview before deleting</h3>
+            <p class="muted">
+              The UI never sends raw paths to delete. Every cleanup runs a plan created and
+              re-verified by the Rust core right before removal.
+            </p>
+          </article>
+
+          <article class="card feature-card">
+            <div class="icon-box">
+              <svg viewBox="0 0 16 16" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="2.2" y="2.8" width="11.6" height="3" rx="0.8" />
+                <path d="M3.4 5.8v6.4a1 1 0 001 1h7.2a1 1 0 001-1V5.8M6.4 8.6h3.2" />
+              </svg>
+            </div>
+            <h3>Rescue built installers</h3>
+            <p class="muted">
+              Detects <code>.exe</code>, <code>.msi</code>, <code>.dmg</code>, and
+              <code>.AppImage</code> artifacts so you can copy releases out before clearing
+              <code>target/release</code>.
+            </p>
+          </article>
+
+          <article class="card feature-card">
+            <div class="icon-box">
+              <svg viewBox="0 0 16 16" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="8" cy="8" r="5.5" />
+                <path d="M8 5v3.2l2.2 1.3" />
+              </svg>
+            </div>
+            <h3>In-use protection</h3>
+            <p class="muted">
+              Checks Cargo <code>.cargo-lock</code> files and running <code>cargo</code> /
+              <code>rustc</code> processes so active builds are automatically skipped.
+            </p>
+          </article>
+
+          <article class="card feature-card">
+            <div class="icon-box">
+              <svg viewBox="0 0 16 16" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                <ellipse cx="8" cy="4" rx="5.5" ry="2" />
+                <path d="M2.5 4v8c0 1.1 2.5 2 5.5 2s5.5-.9 5.5-2V4M2.5 8c0 1.1 2.5 2 5.5 2s5.5-.9 5.5-2" />
+              </svg>
+            </div>
+            <h3>Global cache inspector</h3>
+            <p class="muted">
+              Breaks down <code>CARGO_HOME</code> into clear categories and permanently locks
+              <code>bin</code>, <code>config.toml</code>, <code>credentials.toml</code>, and
+              unrecognized folders.
+            </p>
+          </article>
+
+          <article class="card feature-card">
+            <div class="icon-box">
+              <svg viewBox="0 0 16 16" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M3 8.5l3 3 7-7" />
+              </svg>
+            </div>
+            <h3>Auto-watch &amp; fast scans</h3>
+            <p class="muted">
+              Watches enabled folders and refreshes only the changed project—no full rescans.
+              Cancel any long scan anytime and minimize quietly to the system tray.
+            </p>
+          </article>
+        </div>
+      </section>
+
+      <section id="ratings" class="section container">
+        <div class="section-head">
+          <h2>Honest safety ratings</h2>
+          <p class="muted">Always shown with both an icon and a label—never color alone.</p>
+        </div>
+
+        <div class="card ratings-table">
+          <div class="rating-row">
+            <span class="badge badge-safe">Safe</span>
+            <div class="mono rating-items">target/**/incremental · registry/src · git/checkouts</div>
+            <div class="muted">Recreated automatically from local data on the next build.</div>
+          </div>
+          <div class="rating-row">
+            <span class="badge badge-slow">Slow rebuild</span>
+            <div class="mono rating-items">target/debug · target/release</div>
+            <div class="muted">Forces a full recompile. Release builds may hold installers to rescue first.</div>
+          </div>
+          <div class="rating-row">
+            <span class="badge badge-net">Needs internet</span>
+            <div class="mono rating-items">registry/cache · registry/index · git/db</div>
+            <div class="muted">Requires downloading crates or cloning git repositories again.</div>
+          </div>
+          <div class="rating-row">
+            <span class="badge badge-keep">Keep</span>
+            <div class="mono rating-items">.cargo/bin · config.toml · credentials.toml · unknown</div>
+            <div class="muted">Tools, settings, tokens, and unrecognized entries. Never deletable in the app.</div>
+          </div>
+        </div>
+      </section>
+
+      <section id="rules" class="section container">
+        <div class="section-head">
+          <h2>Seven safety rules enforced in core</h2>
+          <p class="muted">Verified by automated tests—including real junction and lock-race tests.</p>
+        </div>
+
+        <ol class="rules-grid">
+          <li class="card rule-item">
+            <span class="rule-num num">01</span>
+            <p>A folder counts as build output only with Cargo evidence: <code>.rustc_info.json</code>, Cargo <code>CACHEDIR.TAG</code>, or <code>target</code> with a manifest / <code>.fingerprint</code>.</p>
+          </li>
+          <li class="card rule-item">
+            <span class="rule-num num">02</span>
+            <p>Never follow symlinks or Windows junctions during scanning, sizing, or deletion.</p>
+          </li>
+          <li class="card rule-item">
+            <span class="rule-num num">03</span>
+            <p>Never delete a drive root, home folder, scan root, or any directory containing <code>Cargo.toml</code>.</p>
+          </li>
+          <li class="card rule-item">
+            <span class="rule-num num">04</span>
+            <p>Re-check evidence and resolve the canonical real path immediately before deleting.</p>
+          </li>
+          <li class="card rule-item">
+            <span class="rule-num num">05</span>
+            <p>Check Cargo lock files (<code>.cargo-lock</code>) and active build processes; skip busy items.</p>
+          </li>
+          <li class="card rule-item">
+            <span class="rule-num num">06</span>
+            <p>List shared target directories once, showing every project that points to them.</p>
+          </li>
+          <li class="card rule-item">
+            <span class="rule-num num">07</span>
+            <p>Log every result to local SQLite history—one failure never stops the rest of the batch.</p>
+          </li>
+        </ol>
+      </section>
+
+      <section id="cli" class="section container">
+        <div class="card cli-card">
+          <div class="cli-copy">
+            <h2>Same core, thin CLI</h2>
+            <p class="muted">
+              Script scans, export JSON, inspect caches, or run dry-run previews directly from your
+              terminal with <code>ocm</code>.
+            </p>
+            <button type="button" class="btn btn-sm" id="copy-cli">
+              <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="5.5" y="5.5" width="7.5" height="7.5" rx="1.2" />
+                <path d="M10.5 5.5V4a1.2 1.2 0 00-1.2-1.2H4A1.2 1.2 0 002.8 4v5.3A1.2 1.2 0 004 10.5h1.5" />
+              </svg>
+              <span id="copy-label">Copy commands</span>
+            </button>
+          </div>
+
+          <pre class="cli-code mono" id="cli-commands"><code><span class="c"># Scan your projects folder</span>
+cargo run -p ocm-cli -- scan ~/dev
+
+<span class="c"># List projects and global cache</span>
+cargo run -p ocm-cli -- list
+cargo run -p ocm-cli -- cache
+
+<span class="c"># Dry-run preview, then delete</span>
+cargo run -p ocm-cli -- clean 12
+cargo run -p ocm-cli -- clean 12 --yes</code></pre>
+        </div>
+      </section>
+
+      <div data-more-projects data-current="OpenCargoManager" id="more"></div>
+    </main>
+
+    <footer class="footer container">
+      <div class="brand muted">
+        <img src="website/assets/img/logo.svg" alt="" width="22" height="22" style="border-radius: 5px;" />
+        <span>OpenCargoManager · MIT License</span>
+      </div>
+      <div class="footer-links muted">
+        <a href="#more">Other projects</a>
+        <a href="https://github.com/kz370/OpenCargoManager" target="_blank" rel="noopener noreferrer">Source code</a>
+        <a href="https://github.com/kz370/OpenCargoManager/issues" target="_blank" rel="noopener noreferrer">Issues</a>
+      </div>
+    </footer>
+
+    <script src="website/assets/more-projects/more-projects.js" defer></script>
+    <script src="website/script.js"></script>
+  </body>
+</html>

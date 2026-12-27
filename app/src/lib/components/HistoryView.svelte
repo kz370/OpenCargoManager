@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { CleanupHistoryRecord } from '../types';
   import { formatBytes, formatTimestamp } from '../format';
+  import Icon from './Icon.svelte';
 
   let { history }: { history: CleanupHistoryRecord[] } = $props();
 
@@ -22,14 +23,16 @@
   {:else}
     <div class="list">
       {#each history as rec (rec.id)}
-        {@const open = expandedId === rec.id}
         <div class="card rec-card">
           <button
             type="button"
             class="rec-header"
-            onclick={() => (expandedId = open ? null : rec.id)}
+            onclick={() => (expandedId = expandedId === rec.id ? null : rec.id)}
           >
             <div class="rec-meta">
+              <span class="chev" aria-hidden="true">
+                <Icon name={expandedId === rec.id ? 'chevronDown' : 'chevronRight'} size={14} />
+              </span>
               <span class="rec-date">{formatTimestamp(rec.startedAt)}</span>
               <span class="mode-tag">
                 {rec.deleteMode === 'permanent' ? 'Permanent' : 'Recycle Bin'}
@@ -39,7 +42,7 @@
             <span class="num rec-freed">{formatBytes(rec.freedBytes)}</span>
           </button>
 
-          {#if open}
+          {#if expandedId === rec.id}
             <div class="entries">
               {#each rec.entries as entry, i (entry.path + i)}
                 <div class="entry-row">
@@ -133,6 +136,12 @@
     align-items: center;
     gap: 10px;
     flex-wrap: wrap;
+  }
+
+  .chev {
+    color: var(--muted);
+    display: flex;
+    align-items: center;
   }
 
   .rec-date {

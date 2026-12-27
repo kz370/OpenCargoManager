@@ -25,6 +25,9 @@ export const api = {
   setTheme: (theme: string) => invoke<void>('set_theme', { theme }),
   setDeleteMode: (mode: DeleteMode) => invoke<void>('set_delete_mode', { mode }),
   setFirstRunComplete: (complete: boolean) => invoke<void>('set_first_run_complete', { complete }),
+  setCloseToTray: (enabled: boolean) => invoke<void>('set_close_to_tray', { enabled }),
+  setAutoWatch: (enabled: boolean) => invoke<void>('set_auto_watch', { enabled }),
+  quitApp: () => invoke<void>('quit_app'),
 
   listScanRoots: () => invoke<ScanRoot[]>('list_scan_roots'),
   addScanRoot: (path: string) => invoke<ScanRoot>('add_scan_root', { path }),
@@ -37,6 +40,7 @@ export const api = {
   removeExclusion: (id: number) => invoke<void>('remove_exclusion', { id }),
 
   startScan: (roots?: string[]) => invoke<void>('start_scan', { roots: roots ?? null }),
+  scanRoot: (path: string) => invoke<void>('scan_root', { path }),
   cancelScan: () => invoke<void>('cancel_scan'),
 
   listProjects: (filter?: ProjectFilter) =>
@@ -67,4 +71,6 @@ export const api = {
     listen<CleanEntryResult>('clean:item', (ev) => cb(ev.payload)),
   onCleanDone: (cb: (s: CleanupSummary) => void): Promise<UnlistenFn> =>
     listen<CleanupSummary>('clean:done', (ev) => cb(ev.payload)),
+  onWatchUpdated: (cb: () => void): Promise<UnlistenFn> =>
+    listen<void>('watch:updated', () => cb()),
 };

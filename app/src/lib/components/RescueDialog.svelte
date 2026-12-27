@@ -2,6 +2,7 @@
   import type { ProjectRecord, RescueResult } from '../types';
   import { api } from '../api';
   import { formatBytes } from '../format';
+  import Icon from './Icon.svelte';
 
   let {
     project,
@@ -42,10 +43,8 @@
         <h2 id="rescue-title" class="dialog-title">Rescue artifacts</h2>
         <p class="dialog-sub muted">Copy built installers and executables out of <strong>{project.name}</strong> before cleaning.</p>
       </div>
-      <button type="button" class="btn btn-ghost btn-sm" onclick={onClose} aria-label="Close dialog">
-        <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6">
-          <path d="M4 4l8 8M12 4l-8 8" stroke-linecap="round" />
-        </svg>
+      <button type="button" class="btn btn-ghost btn-sm btn-icon-only" onclick={onClose} aria-label="Close dialog">
+        <Icon name="x" size={14} />
       </button>
     </div>
 
@@ -69,7 +68,10 @@
           placeholder="Destination folder path…"
           bind:value={dest}
         />
-        <button type="button" class="btn" onclick={chooseFolder}>Browse…</button>
+        <button type="button" class="btn" onclick={chooseFolder}>
+          <Icon name="folder" size={14} />
+          <span>Browse…</span>
+        </button>
       </div>
 
       {#if error}
@@ -87,10 +89,14 @@
     </div>
 
     <div class="footer">
-      <button type="button" class="btn" onclick={onClose}>{result ? 'Done' : 'Cancel'}</button>
+      <button type="button" class="btn" onclick={onClose}>
+        <Icon name={result ? 'check' : 'x'} size={14} />
+        <span>{result ? 'Done' : 'Cancel'}</span>
+      </button>
       {#if !result}
         <button type="button" class="btn btn-primary" disabled={busy || !dest.trim()} onclick={runRescue}>
-          {busy ? 'Copying…' : `Copy ${project.artifacts.length} files`}
+          <Icon name="copy" size={14} />
+          <span>{busy ? 'Copying…' : `Copy ${project.artifacts.length} files`}</span>
         </button>
       {/if}
     </div>
@@ -101,7 +107,9 @@
   .backdrop {
     position: fixed;
     inset: 0;
-    background: rgba(15, 28, 31, 0.5);
+    background: rgba(8, 16, 19, 0.44);
+    backdrop-filter: blur(6px);
+    -webkit-backdrop-filter: blur(6px);
     display: flex;
     align-items: center;
     justify-content: center;
@@ -111,9 +119,9 @@
 
   .dialog {
     width: min(580px, 100%);
-    background: var(--surface);
-    border: 1px solid var(--line);
-    border-radius: 8px;
+    background: var(--surface-solid);
+    border: 1px solid var(--glass-border);
+    border-radius: var(--radius-lg);
     box-shadow: var(--shadow-dialog);
     overflow: hidden;
   }
@@ -177,6 +185,7 @@
 
   .dest-row {
     display: flex;
+    align-items: center;
     gap: 8px;
   }
 

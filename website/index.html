@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>OpenCargoManager</title>
+    <!--
+      The site is served from the repository root (index.html), matching GitHub Pages.
+      This file only exists so direct website/ URLs keep working.
+    -->
+    <meta http-equiv="refresh" content="0; url=../index.html" />
+    <meta name="robots" content="noindex" />
+    <link rel="icon" href="assets/img/logo.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="styles.css" />
+    <style>
+      body {
+        display: grid;
+        place-items: center;
+        min-height: 100svh;
+        padding: 24px;
+      }
+      .redirect {
+        max-width: 42ch;
+        text-align: center;
+        padding: 32px;
+      }
+      .redirect p {
+        color: var(--muted);
+      }
+      .redirect .btn {
+        margin-top: 20px;
+      }
+    </style>
+  </head>
+  <body>
+    <main class="card redirect">
+      <img src="assets/img/logo.svg" alt="OpenCargoManager" width="56" height="56" style="border-radius: 14px; margin-bottom: 12px;" />
+      <h1>OpenCargoManager</h1>
+      <p>The site has moved to the repository root.</p>
+      <p><a class="btn btn-primary" href="../index.html">Open the site</a></p>
+    </main>
+    <script>
+      location.replace("../index.html");
+    </script>
+  </body>
+</html>

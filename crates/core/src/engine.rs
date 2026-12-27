@@ -98,6 +98,16 @@ impl Engine {
             .set_setting("first_run_complete", if complete { "true" } else { "false" })
     }
 
+    pub fn set_close_to_tray(&self, enabled: bool) -> Result<()> {
+        self.db
+            .set_setting("close_to_tray", if enabled { "true" } else { "false" })
+    }
+
+    pub fn set_auto_watch(&self, enabled: bool) -> Result<()> {
+        self.db
+            .set_setting("auto_watch", if enabled { "true" } else { "false" })
+    }
+
     pub fn list_scan_roots(&self) -> Result<Vec<ScanRoot>> {
         self.db.list_scan_roots()
     }
@@ -107,11 +117,124 @@ impl Engine {
     }
 
     pub fn remove_scan_root(&self, id: i64) -> Result<()> {
+        if let Ok(roots) = self.db.list_scan_roots() {
+            if let Some(root) = roots.into_iter().find(|r| r.id == id) {
+                let _ = self.db.remove_projects_under_root(&root.path);
+            }
+        }
         self.db.remove_scan_root(id)
     }
 
     pub fn set_scan_root_enabled(&self, id: i64, enabled: bool) -> Result<()> {
         self.db.set_scan_root_enabled(id, enabled)
+    }
+
+    /// Scans a single folder and merges/upserts its discovered projects into SQLite
+    /// without wiping or rescanning any other configured scan roots.
+    pub fn scan_single_root<FP, FI>(
+        &self,
+        root: &Path,
+        mut on_progress: FP,
+        mut on_item: FI,
+    ) -> Result<ScanDoneEvent>
+    where
+        FP: FnMut(ScanProgressEvent),
+        FI: FnMut(&ProjectRecord),
+    {
+        self.cancel_flag.store(false, Ordering::SeqCst);
+        let start = Instant::now();
+
+        let exclusions: Vec<String> = self
+            .db
+            .list_exclusions()?
+            .into_iter()
+            .map(|e| e.pattern)
+            .collect();
+
+        let (discovered, warnings) = match discover_targets(
+            &[root.to_path_buf()],
+            &exclusions,
+            &self.cancel_flag,
+            &mut on_progress,
+        ) {
+            Ok(res) => res,
+            Err(CoreError::Cancelled) => {
+                return Ok(ScanDoneEvent {
+                    projects: 0,
+                    cache_items: 0,
+                    total_bytes: 0,
+                    cancelled: true,
+                    duration_ms: start.elapsed().as_millis() as u64,
+                    warnings: vec!["Scan cancelled by user.".into()],
+                });
+            }
+            Err(e) => return Err(e),
+        };
+
+        let monitor = ProcessMonitor::new();
+        let mut projects = match scan_and_size_targets(
+            discovered,
+            &monitor,
+            &self.cancel_flag,
+            &mut on_item,
+        ) {
+            Ok(p) => p,
+            Err(CoreError::Cancelled) => {
+                return Ok(ScanDoneEvent {
+                    projects: 0,
+                    cache_items: 0,
+                    total_bytes: 0,
+                    cancelled: true,
+                    duration_ms: start.elapsed().as_millis() as u64,
+                    warnings: vec!["Scan cancelled by user.".into()],
+                });
+            }
+            Err(e) => return Err(e),
+        };
+
+        self.db.upsert_projects_for_root(root, &mut projects)?;
+
+        let total_bytes: u64 = projects.iter().map(|p| p.total_bytes).sum();
+        Ok(ScanDoneEvent {
+            projects: projects.len(),
+            cache_items: 0,
+            total_bytes,
+            cancelled: false,
+            duration_ms: start.elapsed().as_millis() as u64,
+            warnings,
+        })
+    }
+
+    /// Targeted single-project refresh for filesystem watcher events.
+    /// Walks up from `changed_path` to find its owning project folder, re-analyzes ONLY
+    /// that project (never rescanning sibling folders), and upserts it into SQLite.
+    pub fn refresh_project_path(&self, changed_path: &Path) -> Result<Option<ProjectRecord>> {
+        let Some(project_dir) = find_project_root_from_event(changed_path) else {
+            return Ok(None);
+        };
+        if crate::safety::is_reparse_or_symlink(&project_dir) {
+            return Ok(None);
+        }
+
+        let exclusions: Vec<String> = self
+            .db
+            .list_exclusions()?
+            .into_iter()
+            .map(|e| e.pattern)
+            .collect();
+        let never_cancel = AtomicBool::new(false);
+        let (discovered, _) =
+            discover_targets(&[project_dir], &exclusions, &never_cancel, |_| {})?;
+        let Some(target) = discovered.into_iter().next() else {
+            return Ok(None);
+        };
+        let monitor = ProcessMonitor::new();
+        let mut sized = scan_and_size_targets(vec![target], &monitor, &never_cancel, |_| {})?;
+        if let Some(mut record) = sized.pop() {
+            self.db.upsert_single_project(&mut record)?;
+            return Ok(Some(record));
+        }
+        Ok(None)
     }
 
     pub fn list_exclusions(&self) -> Result<Vec<Exclusion>> {
@@ -376,4 +499,27 @@ impl Engine {
             .ok_or(CoreError::ProjectNotFound(project_id))?;
         rescue_artifacts(&proj.artifacts, dest_dir)
     }
+}
+
+/// Resolves a filesystem watcher event path back to the owning project root directory
+/// (ignoring `.git`, `node_modules`, and deep compiler output noise).
+fn find_project_root_from_event(path: &Path) -> Option<PathBuf> {
+    let mut cur = if path.is_file() { path.parent() } else { Some(path) };
+    for _ in 0..8 {
+        let dir = cur?;
+        if let Some(name) = dir.file_name().and_then(|n| n.to_str()) {
+            if matches!(name, ".git" | "node_modules" | "deps" | "incremental" | ".fingerprint") {
+                cur = dir.parent();
+                continue;
+            }
+        }
+        if dir.join("Cargo.toml").is_file() {
+            return Some(dir.to_path_buf());
+        }
+        if crate::safety::has_cargo_target_evidence(dir) {
+            return dir.parent().map(PathBuf::from).or_else(|| Some(dir.to_path_buf()));
+        }
+        cur = dir.parent();
+    }
+    None
 }

@@ -3,6 +3,7 @@
 /app/dist
 /app/src-tauri/target
 /app/src-tauri/gen
+/release
 *.db
 *.db-shm
 *.db-wal

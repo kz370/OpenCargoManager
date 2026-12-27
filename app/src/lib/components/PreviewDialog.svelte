@@ -2,6 +2,7 @@
   import type { CleanEntryResult, CleanPlan, CleanupSummary } from '../types';
   import { formatBytes } from '../format';
   import SafetyBadge from './SafetyBadge.svelte';
+  import Icon from './Icon.svelte';
 
   let {
     plan,
@@ -54,10 +55,8 @@
         </p>
       </div>
       {#if !running}
-        <button type="button" class="btn btn-ghost btn-sm" onclick={onClose} aria-label="Close dialog">
-          <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6">
-            <path d="M4 4l8 8M12 4l-8 8" stroke-linecap="round" />
-          </svg>
+        <button type="button" class="btn btn-ghost btn-sm btn-icon-only" onclick={onClose} aria-label="Close dialog">
+          <Icon name="x" size={14} />
         </button>
       {/if}
     </div>
@@ -65,7 +64,7 @@
     {#if plan.warnings.length > 0 && !summary}
       <div class="warnings">
         {#each plan.warnings as w (w.itemId + w.message)}
-          <div class="warning-row" class:blocking={w.blocking}>
+          <div class={['warning-row', w.blocking && 'blocking']}>
             <strong>{w.blocking ? 'Blocked:' : 'Note:'}</strong>
             <span>{w.message}</span>
             <span class="mono muted warn-path">{w.path}</span>
@@ -88,20 +87,18 @@
         </thead>
         <tbody>
           {#each plan.items as item (item.id)}
-            {@const res = statusMap.get(item.id)}
-            {@const blocked = blockedIds.has(item.id)}
-            <tr class:blocked={blocked && !res}>
+            <tr class={[blockedIds.has(item.id) && !statusMap.get(item.id) && 'blocked']}>
               <td class="mono path-cell" title={item.path}>{item.path}</td>
               <td><SafetyBadge safety={item.safety} inUse={item.inUse} /></td>
               <td class="num">{formatBytes(item.bytes)}</td>
               {#if running || summary}
                 <td class="result-cell">
-                  {#if res}
-                    <span class="status status-{res.status}" title={res.message}>
-                      {res.status}
+                  {#if statusMap.get(item.id)}
+                    <span class="status status-{statusMap.get(item.id)!.status}" title={statusMap.get(item.id)!.message}>
+                      {statusMap.get(item.id)!.status}
                     </span>
-                    {#if res.status !== 'deleted'}
-                      <div class="muted small">{res.message}</div>
+                    {#if statusMap.get(item.id)!.status !== 'deleted'}
+                      <div class="muted small">{statusMap.get(item.id)!.message}</div>
                     {/if}
                   {:else}
                     <span class="muted small">Pending…</span>
@@ -122,22 +119,31 @@
       </div>
       <div class="footer-actions">
         {#if summary}
-          <button type="button" class="btn btn-primary" onclick={onClose}>Done</button>
+          <button type="button" class="btn btn-primary" onclick={onClose}>
+            <Icon name="check" size={14} />
+            <span>Done</span>
+          </button>
         {:else}
-          <button type="button" class="btn" disabled={running} onclick={onClose}>Cancel</button>
+          <button type="button" class="btn" disabled={running} onclick={onClose}>
+            <Icon name="x" size={14} />
+            <span>Cancel</span>
+          </button>
           <button
             type="button"
             class="btn btn-danger"
             disabled={running || plan.deletableBytes === 0}
             onclick={() => onConfirm(plan.id)}
           >
-            {#if running}
-              Deleting…
-            {:else if isPermanent}
-              Delete {formatBytes(plan.deletableBytes)}
-            {:else}
-              Move {formatBytes(plan.deletableBytes)} to Trash
-            {/if}
+            <Icon name="trash" size={14} />
+            <span>
+              {#if running}
+                Deleting…
+              {:else if isPermanent}
+                Delete {formatBytes(plan.deletableBytes)}
+              {:else}
+                Move {formatBytes(plan.deletableBytes)} to Trash
+              {/if}
+            </span>
           </button>
         {/if}
       </div>
@@ -149,7 +155,9 @@
   .backdrop {
     position: fixed;
     inset: 0;
-    background: rgba(15, 28, 31, 0.5);
+    background: rgba(8, 16, 19, 0.44);
+    backdrop-filter: blur(6px);
+    -webkit-backdrop-filter: blur(6px);
     display: flex;
     align-items: center;
     justify-content: center;
@@ -160,9 +168,9 @@
   .dialog {
     width: min(760px, 100%);
     max-height: 86vh;
-    background: var(--surface);
-    border: 1px solid var(--line);
-    border-radius: 8px;
+    background: var(--surface-solid);
+    border: 1px solid var(--glass-border);
+    border-radius: var(--radius-lg);
     box-shadow: var(--shadow-dialog);
     display: flex;
     flex-direction: column;

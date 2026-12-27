@@ -62,6 +62,7 @@ export interface ProjectRecord {
   isTauri: boolean;
   isWorkspace: boolean;
   isOrphan: boolean;
+  hasTarget: boolean;
   totalBytes: number;
   lastModified: number;
   lastSeen: number;
@@ -146,6 +147,8 @@ export interface AppSettings {
   theme: string;
   deleteMode: DeleteMode;
   firstRunComplete: boolean;
+  closeToTray: boolean;
+  autoWatch: boolean;
   cargoHome: string;
   rustupHome: string;
 }

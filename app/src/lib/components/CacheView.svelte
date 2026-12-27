@@ -2,6 +2,7 @@
   import type { Item } from '../types';
   import { formatBytes, formatRelativeTime, kindLabel } from '../format';
   import SafetyBadge from './SafetyBadge.svelte';
+  import Toggle from './Toggle.svelte';
 
   let {
     items,
@@ -36,14 +37,21 @@
     {:else}
       <div class="card list">
         {#each deletable as item (item.id)}
-          {@const disabled = item.safety === 'keep' || item.inUse}
-          {@const checked = selectedItemIds.has(item.id)}
-          <label class="row" class:disabled class:checked>
-            <input
-              type="checkbox"
-              class="checkbox"
-              {checked}
-              {disabled}
+          <div
+            class={[
+              'row',
+              (item.safety === 'keep' || item.inUse) && 'disabled',
+              selectedItemIds.has(item.id) && 'checked',
+            ]}
+            onclick={() => {
+              if (item.safety !== 'keep' && !item.inUse) onToggleItem(item);
+            }}
+            role="presentation"
+          >
+            <Toggle
+              checked={selectedItemIds.has(item.id)}
+              disabled={item.safety === 'keep' || item.inUse}
+              ariaLabel="Select {kindLabel(item.kind)}"
               onchange={() => onToggleItem(item)}
             />
             <div class="row-body">
@@ -61,7 +69,7 @@
                 <div class="busy-note">{item.inUseReason}</div>
               {/if}
             </div>
-          </label>
+          </div>
         {/each}
       </div>
     {/if}
@@ -73,7 +81,7 @@
       <div class="card list">
         {#each protectedItems as item (item.id)}
           <div class="row locked">
-            <input type="checkbox" class="checkbox" disabled aria-label="Protected item cannot be selected" />
+            <Toggle checked={false} disabled ariaLabel="Protected item cannot be selected" />
             <div class="row-body">
               <div class="row-top">
                 <span class="mono name">{item.path.split(/[\\/]/).pop()}</span>

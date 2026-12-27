@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { ScanRoot } from '../types';
   import { api } from '../api';
+  import Icon from './Icon.svelte';
 
   let {
     roots,
@@ -71,7 +72,10 @@
     <div class="roots-box">
       <div class="roots-header">
         <span class="label">Folders to scan</span>
-        <button type="button" class="btn btn-sm" onclick={browse}>Add folder…</button>
+        <button type="button" class="btn btn-sm" onclick={browse}>
+          <Icon name="folderPlus" size={14} />
+          <span>Add folder…</span>
+        </button>
       </div>
 
       <div class="manual-row">
@@ -82,8 +86,9 @@
           bind:value={manualPath}
           onkeydown={(e) => e.key === 'Enter' && addManual()}
         />
-        <button type="button" class="btn btn-sm" disabled={!manualPath.trim()} onclick={addManual}>
-          Add
+        <button type="button" class="btn" disabled={!manualPath.trim()} onclick={addManual}>
+          <Icon name="plus" size={14} />
+          <span>Add</span>
         </button>
       </div>
 
@@ -104,7 +109,8 @@
                 onclick={() => onRemoveRoot(root.id)}
                 aria-label="Remove {root.path}"
               >
-                Remove
+                <Icon name="trash" size={13} />
+                <span>Remove</span>
               </button>
             </li>
           {/each}
@@ -114,7 +120,8 @@
 
     <div class="actions">
       <button type="button" class="btn btn-primary" onclick={onStartScan}>
-        {roots.length > 0 ? 'Scan folders' : 'Scan global cache only'}
+        <Icon name="scan" size={14} />
+        <span>{roots.length > 0 ? 'Scan folders' : 'Scan global cache only'}</span>
       </button>
     </div>
   </div>
@@ -132,12 +139,16 @@
   }
 
   .panel {
-    width: min(600px, 100%);
-    padding: 28px;
-    border-radius: 8px;
+    width: min(620px, 100%);
+    padding: 32px;
+    border-radius: var(--radius-lg);
+    background: var(--glass-bg);
+    backdrop-filter: blur(16px) saturate(145%);
+    -webkit-backdrop-filter: blur(16px) saturate(145%);
+    box-shadow: var(--shadow-dialog);
     display: flex;
     flex-direction: column;
-    gap: 16px;
+    gap: 18px;
   }
 
   .brand-row {
@@ -211,6 +222,7 @@
 
   .manual-row {
     display: flex;
+    align-items: center;
     gap: 8px;
   }
 

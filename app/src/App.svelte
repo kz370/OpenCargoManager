@@ -30,6 +30,8 @@
   import FirstRun from './lib/components/FirstRun.svelte';
   import PreviewDialog from './lib/components/PreviewDialog.svelte';
   import RescueDialog from './lib/components/RescueDialog.svelte';
+  import TitleBar from './lib/components/TitleBar.svelte';
+  import Icon from './lib/components/Icon.svelte';
 
   let loading = $state(true);
   let fatalError = $state<string | null>(null);
@@ -43,6 +45,8 @@
     theme: 'system',
     deleteMode: 'permanent',
     firstRunComplete: false,
+    closeToTray: true,
+    autoWatch: true,
     cargoHome: '',
     rustupHome: '',
   });
@@ -124,7 +128,13 @@
 
   async function refreshData() {
     const [p, c, h, b] = await Promise.all([
-      api.listProjects({ sortBy: 'size', sortDesc: true }),
+      api.listProjects({
+        sortBy: 'size',
+        sortDesc: true,
+        onlyTauri: false,
+        onlyOrphan: false,
+        hideInUse: false,
+      }),
       api.listCacheItems(),
       api.listCleanupHistory(),
       api.getBreakdown(false),
@@ -218,6 +228,9 @@
           selectedItemIds = new Set();
           await refreshData();
         }),
+        api.onWatchUpdated(async () => {
+          await refreshData();
+        }),
       ]);
 
       const [s, r, ex] = await Promise.all([
@@ -280,9 +293,40 @@
     roots = await api.listScanRoots();
   }
 
+  async function addRootAndScan() {
+    try {
+      const picked = await api.pickFolder('Select a folder containing Rust projects');
+      if (!picked) return;
+      await addRoot(picked);
+      await scanSingleRoot(picked);
+    } catch (err) {
+      banner = { tone: 'error', text: String(err) };
+    }
+  }
+
+  async function scanSingleRoot(path: string) {
+    if (scanning) return;
+    banner = null;
+    scanning = true;
+    scanProgress = {
+      phase: 'adding',
+      scannedDirs: 0,
+      foundProjects: 0,
+      currentPath: path,
+    };
+    try {
+      await api.scanRoot(path);
+    } catch (err) {
+      scanning = false;
+      scanProgress = null;
+      banner = { tone: 'error', text: String(err) };
+    }
+  }
+
   async function removeRoot(id: number) {
     await api.removeScanRoot(id);
     roots = await api.listScanRoots();
+    await refreshData();
   }
 
   async function toggleRoot(id: number, enabled: boolean) {
@@ -309,6 +353,20 @@
   async function changeDeleteMode(mode: DeleteMode) {
     await api.setDeleteMode(mode);
     settings = { ...settings, deleteMode: mode };
+  }
+
+  async function changeCloseToTray(enabled: boolean) {
+    await api.setCloseToTray(enabled);
+    settings = { ...settings, closeToTray: enabled };
+  }
+
+  async function changeAutoWatch(enabled: boolean) {
+    await api.setAutoWatch(enabled);
+    settings = { ...settings, autoWatch: enabled };
+  }
+
+  async function quitApp() {
+    await api.quitApp();
   }
 
   function toggleItem(item: Item) {
@@ -392,6 +450,9 @@
   }
 </script>
 
+<div class="window-frame">
+  <TitleBar />
+  <div class="window-body">
 {#if loading}
   <div class="center-screen muted">Loading OpenCargoManager…</div>
 {:else if fatalError}
@@ -418,7 +479,7 @@
     />
 
     <div class="main-col">
-      <header class="topbar">
+      <header class="topbar glass-chrome">
         <div class="topbar-left">
           {#if scanning && scanProgress}
             <span class="scan-status">
@@ -434,10 +495,20 @@
           {/if}
         </div>
         <div class="topbar-right">
+          <button type="button" class="btn btn-sm" onclick={addRootAndScan} disabled={scanning}>
+            <Icon name="folderPlus" size={14} />
+            <span>Add folder</span>
+          </button>
           {#if scanning}
-            <button type="button" class="btn btn-sm" onclick={cancelScan}>Cancel</button>
+            <button type="button" class="btn btn-sm" onclick={cancelScan}>
+              <Icon name="stop" size={13} />
+              <span>Cancel</span>
+            </button>
           {:else}
-            <button type="button" class="btn btn-sm" onclick={startScan}>Scan</button>
+            <button type="button" class="btn btn-sm" onclick={startScan}>
+              <Icon name="scan" size={14} />
+              <span>Scan</span>
+            </button>
           {/if}
         </div>
       </header>
@@ -450,6 +521,7 @@
             {scanning}
             onScan={startScan}
             onCancelScan={cancelScan}
+            onAddFolder={addRootAndScan}
             onFreeSpace={selectSafeItemsAndPreview}
             onOpenProject={openProject}
             onGoSettings={() => (activeTab = 'settings')}
@@ -498,26 +570,32 @@
             onAddRoot={addRoot}
             onRemoveRoot={removeRoot}
             onToggleRoot={toggleRoot}
+            onScanRoot={scanSingleRoot}
             onAddExclusion={addExclusion}
             onRemoveExclusion={removeExclusion}
             onChangeTheme={changeTheme}
             onChangeDeleteMode={changeDeleteMode}
+            onChangeCloseToTray={changeCloseToTray}
+            onChangeAutoWatch={changeAutoWatch}
+            onQuitApp={quitApp}
           />
         {/if}
       </main>
 
       {#if selectedStats.count > 0}
-        <footer class="selection-bar">
+        <footer class="selection-bar glass-chrome">
           <div class="sel-info">
             <strong>{selectedStats.count} selected</strong>,
             <span class="num">{formatBytes(selectedStats.bytes)}</span>
           </div>
           <div class="sel-actions">
             <button type="button" class="btn btn-ghost btn-sm" onclick={() => (selectedItemIds = new Set())}>
-              Clear
+              <Icon name="x" size={14} />
+              <span>Clear</span>
             </button>
             <button type="button" class="btn btn-primary btn-sm" onclick={openPreview}>
-              Preview removal
+              <Icon name="eye" size={14} />
+              <span>Preview removal</span>
             </button>
           </div>
         </footer>
@@ -540,8 +618,26 @@
     <RescueDialog project={rescueProject} onClose={() => (rescueProject = null)} />
   {/if}
 {/if}
+  </div>
+</div>
 
 <style>
+  .window-frame {
+    height: 100%;
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    background: transparent;
+  }
+
+  .window-body {
+    flex: 1;
+    min-height: 0;
+    width: 100%;
+    overflow: hidden;
+  }
+
   .center-screen {
     height: 100%;
     display: flex;
@@ -572,15 +668,20 @@
   }
 
   .topbar {
-    height: 48px;
+    height: 52px;
     flex-shrink: 0;
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 12px;
-    padding: 0 16px;
-    background: var(--surface);
-    border-bottom: 1px solid var(--line);
+    padding: 0 20px;
+    border-bottom: 1px solid var(--glass-border);
+  }
+
+  .topbar-right {
+    display: flex;
+    align-items: center;
+    gap: 8px;
   }
 
   .topbar-left {
@@ -601,6 +702,7 @@
     align-items: center;
     gap: 8px;
     font-size: 13px;
+    font-weight: 500;
     color: var(--accent);
     white-space: nowrap;
     overflow: hidden;
@@ -612,13 +714,14 @@
     height: 8px;
     border-radius: 50%;
     background: var(--accent);
+    box-shadow: 0 0 0 3px var(--accent-soft);
     flex-shrink: 0;
   }
 
   .banner {
-    font-size: 12px;
-    padding: 2px 8px;
-    border-radius: 4px;
+    font-size: 12.5px;
+    padding: 4px 10px;
+    border-radius: 999px;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -627,12 +730,13 @@
   .banner-info {
     background: var(--surface-alt);
     color: var(--muted);
-    border: 1px solid var(--line-subtle);
+    border: 1px solid var(--line);
   }
 
   .banner-error {
     background: var(--danger-soft);
     color: var(--danger);
+    border: 1px solid color-mix(in srgb, var(--danger) 28%, transparent);
   }
 
   .content {
@@ -649,15 +753,14 @@
   }
 
   .selection-bar {
-    height: 48px;
+    height: 54px;
     flex-shrink: 0;
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 12px;
-    padding: 0 16px;
-    background: var(--surface);
-    border-top: 1px solid var(--line);
+    padding: 0 20px;
+    border-top: 1px solid var(--glass-border);
   }
 
   .sel-info {

@@ -2,6 +2,7 @@
   import type { Item, ProjectRecord, Safety } from '../types';
   import { formatBytes, formatRelativeTime } from '../format';
   import SafetyBadge from './SafetyBadge.svelte';
+  import Toggle from './Toggle.svelte';
 
   let {
     projects,
@@ -26,12 +27,14 @@
   let query = $state('');
   let safetyFilter = $state<'all' | Safety>('all');
   let typeFilter = $state<'all' | 'tauri' | 'workspace' | 'orphan'>('all');
+  let hideEmpty = $state(false);
   let sortBy = $state<'size' | 'name' | 'modified' | 'safety'>('size');
   let sortDesc = $state(true);
 
   const filtered = $derived.by(() => {
     const q = query.trim().toLowerCase();
     const list = projects.filter((p) => {
+      if (hideEmpty && p.totalBytes === 0 && p.items.length === 0) return false;
       if (q) {
         const hit =
           p.name.toLowerCase().includes(q) ||
@@ -137,6 +140,14 @@
       <option value="workspace">Workspaces</option>
       <option value="orphan">Orphaned</option>
     </select>
+    <div class="hide-empty-toggle">
+      <Toggle
+        checked={hideEmpty}
+        ariaLabel="Hide projects with no build output"
+        onchange={(next) => (hideEmpty = next)}
+      />
+      <span class="muted">Hide empty</span>
+    </div>
   </div>
 
   <div class="table-wrap">
@@ -177,25 +188,19 @@
         </thead>
         <tbody>
           {#each filtered as proj, idx (proj.id || proj.targetPath)}
-            {@const checked = isProjectChecked(proj)}
-            {@const partial = isProjectPartial(proj)}
-            {@const disabled = proj.inUse || proj.items.every((i) => i.safety === 'keep' || i.inUse)}
             <tr
               id="proj-row-{proj.id}"
               tabindex="0"
-              class:active={activeProjectId === proj.id}
-              class:in-use={proj.inUse}
+              class={[activeProjectId === proj.id && 'active', proj.inUse && 'in-use']}
               onclick={() => onSelectProject(proj)}
               onkeydown={(e) => handleRowKeydown(e, idx, proj)}
             >
               <td class="col-check" onclick={(e) => e.stopPropagation()}>
-                <input
-                  type="checkbox"
-                  class="checkbox"
-                  {checked}
-                  indeterminate={partial}
-                  {disabled}
-                  aria-label="Select {proj.name}"
+                <Toggle
+                  checked={isProjectChecked(proj)}
+                  indeterminate={isProjectPartial(proj)}
+                  disabled={proj.inUse || proj.items.every((i) => i.safety === 'keep' || i.inUse)}
+                  ariaLabel="Select {proj.name}"
                   onchange={() => onToggleProject(proj)}
                 />
               </td>
@@ -220,7 +225,13 @@
               </td>
               <td class="num col-size">{formatBytes(proj.totalBytes)}</td>
               <td class="col-used muted">{formatRelativeTime(proj.lastModified)}</td>
-              <td class="col-safety"><SafetyBadge safety={proj.safety} inUse={proj.inUse} /></td>
+              <td class="col-safety">
+                <SafetyBadge
+                  safety={proj.safety}
+                  inUse={proj.inUse}
+                  clean={!proj.hasTarget && proj.totalBytes === 0 && proj.items.length === 0}
+                />
+              </td>
             </tr>
           {/each}
         </tbody>
@@ -254,10 +265,19 @@
     min-width: 180px;
   }
 
+  .hide-empty-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12.5px;
+    white-space: nowrap;
+    padding-left: 4px;
+  }
+
   .table-wrap {
     flex: 1;
     overflow-y: auto;
-    background: var(--surface);
+    background: transparent;
   }
 
   .empty {
@@ -274,12 +294,14 @@
     position: sticky;
     top: 0;
     z-index: 2;
-    background: var(--surface-alt);
+    background: var(--surface-solid);
     border-bottom: 1px solid var(--line);
-    padding: 8px 12px;
+    padding: 10px 12px;
     text-align: left;
-    font-size: 12px;
+    font-size: 11.5px;
     font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
     color: var(--muted);
     white-space: nowrap;
   }
@@ -321,7 +343,7 @@
   }
 
   .col-check {
-    width: 36px;
+    width: 52px;
     padding-right: 0 !important;
   }
 
@@ -349,8 +371,9 @@
 
   .mini-tag {
     font-size: 11px;
-    padding: 0 5px;
-    border-radius: 3px;
+    font-weight: 500;
+    padding: 1px 6px;
+    border-radius: 999px;
     border: 1px solid var(--line);
     color: var(--muted);
     background: var(--surface-alt);

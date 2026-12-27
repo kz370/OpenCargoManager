@@ -5,13 +5,15 @@
   let {
     safety,
     inUse = false,
+    clean = false,
   }: {
     safety: Safety;
     inUse?: boolean;
+    clean?: boolean;
   } = $props();
 
-  const label = $derived(inUse ? 'In use' : safetyLabel(safety));
-  const tone = $derived(inUse ? 'inUse' : safety);
+  const label = $derived(inUse ? 'In use' : clean ? 'Clean' : safetyLabel(safety));
+  const tone = $derived(inUse ? 'inUse' : clean ? 'clean' : safety);
 </script>
 
 <span class="badge badge-{tone}" title={label}>
@@ -19,6 +21,11 @@
     <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
       <circle cx="8" cy="8" r="5.5" />
       <path d="M8 5v3l2 1.5" stroke-linecap="round" stroke-linejoin="round" />
+    </svg>
+  {:else if clean}
+    <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
+      <circle cx="8" cy="8" r="5.2" />
+      <path d="M5.7 8.1l1.6 1.6 3.2-3.2" stroke-linecap="round" stroke-linejoin="round" />
     </svg>
   {:else if safety === 'safe'}
     <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
@@ -50,11 +57,11 @@
     display: inline-flex;
     align-items: center;
     gap: 5px;
-    padding: 2px 7px;
-    border-radius: 4px;
-    font-size: 12px;
+    padding: 2px 8px;
+    border-radius: 999px;
+    font-size: 11.5px;
     font-weight: 500;
-    line-height: 1.3;
+    line-height: 1.35;
     white-space: nowrap;
     border: 1px solid transparent;
   }
@@ -80,6 +87,12 @@
   .badge-keep {
     color: var(--muted);
     background: var(--surface-alt);
+    border-color: var(--line);
+  }
+
+  .badge-clean {
+    color: var(--muted);
+    background: transparent;
     border-color: var(--line);
   }
 

@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { NavTab } from '../types';
+  import Icon, { type IconName } from './Icon.svelte';
 
   let {
     active,
@@ -13,71 +14,28 @@
     compact?: boolean;
   } = $props();
 
-  const items: { id: NavTab; label: string }[] = [
-    { id: 'overview', label: 'Overview' },
-    { id: 'projects', label: 'Projects' },
-    { id: 'cache', label: 'Cache' },
-    { id: 'tools', label: 'Tools' },
-    { id: 'history', label: 'History' },
-    { id: 'settings', label: 'Settings' },
+  const items: { id: NavTab; label: string; icon: IconName }[] = [
+    { id: 'overview', label: 'Overview', icon: 'overview' },
+    { id: 'projects', label: 'Projects', icon: 'projects' },
+    { id: 'cache', label: 'Cache', icon: 'cache' },
+    { id: 'tools', label: 'Tools', icon: 'tools' },
+    { id: 'history', label: 'History', icon: 'history' },
+    { id: 'settings', label: 'Settings', icon: 'settings' },
   ];
 </script>
 
-<nav class="sidebar" class:compact aria-label="Main navigation">
-  <div class="brand" title="OpenCargoManager">
-    <div class="logo-mark" aria-hidden="true">
-      <span style="background: var(--seg-build); flex: 3;"></span>
-      <span style="background: var(--seg-registry); flex: 2;"></span>
-      <span style="background: var(--seg-git); flex: 1;"></span>
-    </div>
-    {#if !compact}
-      <span class="brand-name">OpenCargo</span>
-    {/if}
-  </div>
-
+<nav class={['sidebar', 'glass-chrome', compact && 'compact']} aria-label="Main navigation">
   <div class="nav-list">
     {#each items as item (item.id)}
       <button
         type="button"
-        class="nav-item"
-        class:active={active === item.id}
+        class={['nav-item', active === item.id && 'active']}
         title={compact ? item.label : undefined}
         aria-current={active === item.id ? 'page' : undefined}
         onclick={() => onSelect(item.id)}
       >
         <span class="icon" aria-hidden="true">
-          {#if item.id === 'overview'}
-            <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5">
-              <rect x="2" y="2" width="5" height="5" rx="1" />
-              <rect x="9" y="2" width="5" height="3" rx="1" />
-              <rect x="9" y="7" width="5" height="7" rx="1" />
-              <rect x="2" y="9" width="5" height="5" rx="1" />
-            </svg>
-          {:else if item.id === 'projects'}
-            <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5">
-              <path d="M2 4.5a1 1 0 011-1h3.2l1.3 1.5H13a1 1 0 011 1v6.5a1 1 0 01-1 1H3a1 1 0 01-1-1V4.5z" stroke-linejoin="round" />
-            </svg>
-          {:else if item.id === 'cache'}
-            <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5">
-              <ellipse cx="8" cy="4" rx="5.5" ry="2" />
-              <path d="M2.5 4v8c0 1.1 2.5 2 5.5 2s5.5-.9 5.5-2V4" />
-              <path d="M2.5 8c0 1.1 2.5 2 5.5 2s5.5-.9 5.5-2" />
-            </svg>
-          {:else if item.id === 'tools'}
-            <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5">
-              <path d="M10.5 2.5a3.5 3.5 0 00-3.2 4.9L2.8 11.9a1.4 1.4 0 002 2l4.5-4.5a3.5 3.5 0 004.9-3.2L12 8.4l-2.4-.5L9 5.5l1.5-3z" stroke-linejoin="round" />
-            </svg>
-          {:else if item.id === 'history'}
-            <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5">
-              <circle cx="8" cy="8" r="5.5" />
-              <path d="M8 5v3.2l2.2 1.3" stroke-linecap="round" stroke-linejoin="round" />
-            </svg>
-          {:else}
-            <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5">
-              <circle cx="8" cy="8" r="2.2" />
-              <path d="M8 2v1.6M8 12.4V14M2 8h1.6M12.4 8H14M3.8 3.8l1.1 1.1M11.1 11.1l1.1 1.1M12.2 3.8l-1.1 1.1M4.9 11.1l-1.1 1.1" stroke-linecap="round" />
-            </svg>
-          {/if}
+          <Icon name={item.icon} size={15} />
         </span>
         {#if !compact}
           <span class="label">{item.label}</span>
@@ -91,64 +49,34 @@
 
   {#if !compact}
     <div class="footer">
-      <span class="local-pill">Local only</span>
+      <Icon name="lock" size={12} />
+      <span class="local-pill">Local only · no telemetry</span>
     </div>
   {/if}
 </nav>
 
 <style>
   .sidebar {
-    width: 176px;
+    width: 192px;
     flex-shrink: 0;
     height: 100%;
     display: flex;
     flex-direction: column;
-    background: var(--surface);
-    border-right: 1px solid var(--line);
-    padding: 12px 8px;
-    gap: 16px;
+    border-right: 1px solid var(--glass-border);
+    padding: 14px 10px;
+    gap: 12px;
   }
 
   .sidebar.compact {
-    width: 56px;
+    width: 58px;
     align-items: center;
-    padding: 12px 6px;
-  }
-
-  .brand {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    padding: 4px 8px;
-  }
-
-  .compact .brand {
-    padding: 4px;
-    justify-content: center;
-  }
-
-  .logo-mark {
-    width: 24px;
-    height: 16px;
-    display: flex;
-    border-radius: 3px;
-    overflow: hidden;
-    gap: 1px;
-    flex-shrink: 0;
-    border: 1px solid var(--line);
-  }
-
-  .brand-name {
-    font-size: 14px;
-    font-weight: 600;
-    letter-spacing: -0.01em;
-    color: var(--text);
+    padding: 14px 8px;
   }
 
   .nav-list {
     display: flex;
     flex-direction: column;
-    gap: 2px;
+    gap: 3px;
     width: 100%;
   }
 
@@ -157,17 +85,17 @@
     align-items: center;
     gap: 10px;
     width: 100%;
-    height: 36px;
-    padding: 0 10px;
-    border-radius: 4px;
+    height: var(--control-h);
+    padding: 0 11px;
+    border-radius: var(--radius-sm);
     border: 1px solid transparent;
     background: transparent;
     color: var(--muted);
-    font-size: 14px;
+    font-size: 13.5px;
     font-weight: 500;
     cursor: pointer;
     text-align: left;
-    transition: background-color 100ms ease, color 100ms ease;
+    transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease;
   }
 
   .compact .nav-item {
@@ -176,14 +104,15 @@
   }
 
   .nav-item:hover {
-    background: var(--surface-alt);
+    background: var(--surface-hover);
     color: var(--text);
   }
 
   .nav-item.active {
     background: var(--accent-soft);
     color: var(--accent);
-    border-color: color-mix(in srgb, var(--accent) 22%, transparent);
+    border-color: color-mix(in srgb, var(--accent) 24%, transparent);
+    font-weight: 600;
   }
 
   .icon {
@@ -198,22 +127,33 @@
   }
 
   .count {
-    font-size: 12px;
+    font-size: 11.5px;
+    font-weight: 600;
     color: var(--muted);
+    background: var(--surface-alt);
+    border: 1px solid var(--line-subtle);
+    padding: 1px 6px;
+    border-radius: 999px;
   }
 
   .nav-item.active .count {
     color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 12%, transparent);
+    border-color: color-mix(in srgb, var(--accent) 22%, transparent);
   }
 
   .footer {
     margin-top: auto;
-    padding: 8px;
+    padding: 10px 8px 2px;
     border-top: 1px solid var(--line-subtle);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--muted);
   }
 
   .local-pill {
-    font-size: 12px;
-    color: var(--muted);
+    font-size: 11.5px;
+    font-weight: 500;
   }
 </style>

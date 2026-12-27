@@ -60,6 +60,7 @@ impl Database {
                 is_tauri INTEGER NOT NULL DEFAULT 0,
                 is_workspace INTEGER NOT NULL DEFAULT 0,
                 is_orphan INTEGER NOT NULL DEFAULT 0,
+                has_target INTEGER NOT NULL DEFAULT 1,
                 total_bytes INTEGER NOT NULL DEFAULT 0,
                 last_modified INTEGER NOT NULL DEFAULT 0,
                 last_seen INTEGER NOT NULL DEFAULT 0,
@@ -106,6 +107,11 @@ impl Database {
             );
             "#,
         )?;
+        // Lightweight migration for existing databases created before `has_target` was added.
+        let _ = conn.execute(
+            "ALTER TABLE projects ADD COLUMN has_target INTEGER NOT NULL DEFAULT 1",
+            [],
+        );
         Ok(())
     }
 
@@ -144,10 +150,20 @@ impl Database {
             .get_setting("first_run_complete")?
             .map(|s| s == "true" || s == "1")
             .unwrap_or(false);
+        let close_to_tray = self
+            .get_setting("close_to_tray")?
+            .map(|s| s == "true" || s == "1")
+            .unwrap_or(true);
+        let auto_watch = self
+            .get_setting("auto_watch")?
+            .map(|s| s == "true" || s == "1")
+            .unwrap_or(true);
         Ok(AppSettings {
             theme,
             delete_mode,
             first_run_complete,
+            close_to_tray,
+            auto_watch,
             cargo_home,
             rustup_home,
         })
@@ -264,9 +280,9 @@ impl Database {
             tx.execute(
                 r#"INSERT INTO projects (
                     root_path, name, target_path, shared_projects_json,
-                    is_tauri, is_workspace, is_orphan, total_bytes,
+                    is_tauri, is_workspace, is_orphan, has_target, total_bytes,
                     last_modified, last_seen, in_use, in_use_reason, safety, artifacts_json
-                ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)"#,
+                ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)"#,
                 params![
                     proj.root_path.to_string_lossy().to_string(),
                     proj.name,
@@ -275,6 +291,7 @@ impl Database {
                     proj.is_tauri as i64,
                     proj.is_workspace as i64,
                     proj.is_orphan as i64,
+                    proj.has_target as i64,
                     proj.total_bytes as i64,
                     proj.last_modified as i64,
                     proj.last_seen as i64,
@@ -339,17 +356,80 @@ impl Database {
         Ok(())
     }
 
+    /// Merges freshly scanned projects for a single root directory into the database
+    /// without removing or rescanning projects discovered under other scan roots.
+    pub fn upsert_projects_for_root(
+        &self,
+        root_path: &Path,
+        projects: &mut [ProjectRecord],
+    ) -> Result<()> {
+        let root_prefix = {
+            let s = crate::safety::strip_verbatim_prefix(root_path)
+                .to_string_lossy()
+                .to_string();
+            let sep = std::path::MAIN_SEPARATOR_STR;
+            if s.ends_with(sep) { s } else { format!("{s}{sep}") }
+        };
+
+        let mut conn = self.conn.lock().expect("db mutex poisoned");
+        let tx = conn.transaction()?;
+
+        // Remove stale entries that belonged strictly to this root before reinserting fresh ones.
+        tx.execute(
+            "DELETE FROM projects WHERE LOWER(root_path) = LOWER(?1) OR LOWER(root_path) LIKE LOWER(?2) || '%'",
+            params![
+                crate::safety::strip_verbatim_prefix(root_path).to_string_lossy().to_string(),
+                root_prefix,
+            ],
+        )?;
+
+        for proj in projects.iter_mut() {
+            upsert_project_tx(&tx, proj)?;
+        }
+
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Updates or inserts a single project record (used by the live folder watcher).
+    pub fn upsert_single_project(&self, proj: &mut ProjectRecord) -> Result<()> {
+        let mut conn = self.conn.lock().expect("db mutex poisoned");
+        let tx = conn.transaction()?;
+        upsert_project_tx(&tx, proj)?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Removes projects belonging to a deleted or disabled scan root.
+    pub fn remove_projects_under_root(&self, root_path: &Path) -> Result<()> {
+        let root_clean = crate::safety::strip_verbatim_prefix(root_path)
+            .to_string_lossy()
+            .to_string();
+        let sep = std::path::MAIN_SEPARATOR_STR;
+        let root_prefix = if root_clean.ends_with(sep) {
+            root_clean.clone()
+        } else {
+            format!("{root_clean}{sep}")
+        };
+        let conn = self.conn.lock().expect("db mutex poisoned");
+        conn.execute(
+            "DELETE FROM projects WHERE LOWER(root_path) = LOWER(?1) OR LOWER(root_path) LIKE LOWER(?2) || '%'",
+            params![root_clean, root_prefix],
+        )?;
+        Ok(())
+    }
+
     pub fn list_projects(&self, filter: &ProjectFilter) -> Result<Vec<ProjectRecord>> {
         let conn = self.conn.lock().expect("db mutex poisoned");
         let mut stmt = conn.prepare(
             r#"SELECT id, root_path, name, target_path, shared_projects_json,
-                      is_tauri, is_workspace, is_orphan, total_bytes,
+                      is_tauri, is_workspace, is_orphan, has_target, total_bytes,
                       last_modified, last_seen, in_use, in_use_reason, safety, artifacts_json
                FROM projects"#,
         )?;
         let rows = stmt.query_map([], |row| {
             let shared_json: String = row.get(4)?;
-            let artifacts_json: String = row.get(14)?;
+            let artifacts_json: String = row.get(15)?;
             let shared_projects: Vec<PathBuf> =
                 serde_json::from_str(&shared_json).unwrap_or_default();
             let artifacts: Vec<ArtifactInfo> =
@@ -363,12 +443,13 @@ impl Database {
                 is_tauri: row.get::<_, i64>(5)? != 0,
                 is_workspace: row.get::<_, i64>(6)? != 0,
                 is_orphan: row.get::<_, i64>(7)? != 0,
-                total_bytes: row.get::<_, i64>(8)? as u64,
-                last_modified: row.get::<_, i64>(9)? as u64,
-                last_seen: row.get::<_, i64>(10)? as u64,
-                in_use: row.get::<_, i64>(11)? != 0,
-                in_use_reason: row.get(12)?,
-                safety: Safety::from_db_str(&row.get::<_, String>(13)?),
+                has_target: row.get::<_, i64>(8)? != 0,
+                total_bytes: row.get::<_, i64>(9)? as u64,
+                last_modified: row.get::<_, i64>(10)? as u64,
+                last_seen: row.get::<_, i64>(11)? as u64,
+                in_use: row.get::<_, i64>(12)? != 0,
+                in_use_reason: row.get(13)?,
+                safety: Safety::from_db_str(&row.get::<_, String>(14)?),
                 items: Vec::new(),
                 artifacts,
             })
@@ -515,7 +596,7 @@ impl Database {
                 };
                 if rem.is_empty() {
                     conn.execute(
-                        "UPDATE projects SET total_bytes = 0 WHERE id = ?1",
+                        "UPDATE projects SET total_bytes = 0, safety = 'keep', has_target = 0 WHERE id = ?1",
                         params![pid],
                     )?;
                 } else {
@@ -604,6 +685,68 @@ impl Database {
         }
         Ok(out)
     }
+}
+
+fn upsert_project_tx(tx: &rusqlite::Transaction<'_>, proj: &mut ProjectRecord) -> Result<()> {
+    let target_str = proj.target_path.to_string_lossy().to_string();
+    tx.execute(
+        "DELETE FROM projects WHERE target_path = ?1",
+        params![target_str],
+    )?;
+
+    let shared_json = serde_json::to_string(&proj.shared_projects)?;
+    let artifacts_json = serde_json::to_string(&proj.artifacts)?;
+    tx.execute(
+        r#"INSERT INTO projects (
+            root_path, name, target_path, shared_projects_json,
+            is_tauri, is_workspace, is_orphan, has_target, total_bytes,
+            last_modified, last_seen, in_use, in_use_reason, safety, artifacts_json
+        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)"#,
+        params![
+            proj.root_path.to_string_lossy().to_string(),
+            proj.name,
+            target_str,
+            shared_json,
+            proj.is_tauri as i64,
+            proj.is_workspace as i64,
+            proj.is_orphan as i64,
+            proj.has_target as i64,
+            proj.total_bytes as i64,
+            proj.last_modified as i64,
+            proj.last_seen as i64,
+            proj.in_use as i64,
+            proj.in_use_reason,
+            proj.safety.as_str(),
+            artifacts_json,
+        ],
+    )?;
+    let proj_id = tx.last_insert_rowid() as u64;
+    proj.id = proj_id;
+
+    for item in proj.items.iter_mut() {
+        tx.execute(
+            r#"INSERT OR REPLACE INTO items (
+                project_id, kind, path, bytes, modified, safety,
+                in_use, in_use_reason, note, profile, target_triple
+            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)"#,
+            params![
+                proj_id as i64,
+                item.kind.as_str(),
+                item.path.to_string_lossy().to_string(),
+                item.bytes as i64,
+                item.last_modified as i64,
+                item.safety.as_str(),
+                item.in_use as i64,
+                item.in_use_reason,
+                item.note,
+                item.profile,
+                item.target_triple,
+            ],
+        )?;
+        item.id = tx.last_insert_rowid() as u64;
+        item.project_id = Some(proj_id);
+    }
+    Ok(())
 }
 
 fn map_item_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Item> {

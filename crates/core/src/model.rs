@@ -162,6 +162,7 @@ pub struct ProjectRecord {
     pub is_tauri: bool,
     pub is_workspace: bool,
     pub is_orphan: bool,
+    pub has_target: bool,
     pub total_bytes: u64,
     /// Unix timestamp in seconds
     pub last_modified: u64,
@@ -303,6 +304,8 @@ pub struct AppSettings {
     pub theme: String,
     pub delete_mode: DeleteMode,
     pub first_run_complete: bool,
+    pub close_to_tray: bool,
+    pub auto_watch: bool,
     pub cargo_home: PathBuf,
     pub rustup_home: PathBuf,
 }
@@ -328,7 +331,7 @@ pub struct ScanDoneEvent {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", default)]
 pub struct ProjectFilter {
     pub query: Option<String>,
     pub safety: Option<Safety>,

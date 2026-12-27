@@ -1,6 +1,8 @@
 <script lang="ts">
   import type { AppSettings, DeleteMode, Exclusion, ScanRoot } from '../types';
   import { api } from '../api';
+  import Icon from './Icon.svelte';
+  import Toggle from './Toggle.svelte';
 
   let {
     settings,
@@ -9,10 +11,14 @@
     onAddRoot,
     onRemoveRoot,
     onToggleRoot,
+    onScanRoot,
     onAddExclusion,
     onRemoveExclusion,
     onChangeTheme,
     onChangeDeleteMode,
+    onChangeCloseToTray,
+    onChangeAutoWatch,
+    onQuitApp,
   }: {
     settings: AppSettings;
     roots: ScanRoot[];
@@ -20,10 +26,14 @@
     onAddRoot: (path: string) => Promise<void>;
     onRemoveRoot: (id: number) => Promise<void>;
     onToggleRoot: (id: number, enabled: boolean) => Promise<void>;
+    onScanRoot: (path: string) => Promise<void>;
     onAddExclusion: (pattern: string) => Promise<void>;
     onRemoveExclusion: (id: number) => Promise<void>;
     onChangeTheme: (theme: string) => Promise<void>;
     onChangeDeleteMode: (mode: DeleteMode) => Promise<void>;
+    onChangeCloseToTray: (enabled: boolean) => Promise<void>;
+    onChangeAutoWatch: (enabled: boolean) => Promise<void>;
+    onQuitApp: () => Promise<void>;
   } = $props();
 
   let newRoot = $state('');
@@ -76,7 +86,10 @@
         <h2>Scan roots</h2>
         <p class="muted">Folders scanned for Cargo projects and orphaned target directories.</p>
       </div>
-      <button type="button" class="btn btn-sm" onclick={pickRoot}>Browse…</button>
+      <button type="button" class="btn btn-sm" onclick={pickRoot}>
+        <Icon name="folderPlus" size={14} />
+        <span>Browse…</span>
+      </button>
     </div>
 
     <div class="add-row">
@@ -87,7 +100,10 @@
         bind:value={newRoot}
         onkeydown={(e) => e.key === 'Enter' && submitRoot()}
       />
-      <button type="button" class="btn btn-sm" disabled={!newRoot.trim()} onclick={submitRoot}>Add</button>
+      <button type="button" class="btn" disabled={!newRoot.trim()} onclick={submitRoot}>
+        <Icon name="plus" size={14} />
+        <span>Add</span>
+      </button>
     </div>
 
     {#if roots.length === 0}
@@ -96,18 +112,29 @@
       <div class="item-list">
         {#each roots as root (root.id)}
           <div class="item-row">
-            <label class="root-label">
-              <input
-                type="checkbox"
-                class="checkbox"
+            <div class="root-label">
+              <Toggle
                 checked={root.enabled}
-                onchange={(e) => onToggleRoot(root.id, (e.currentTarget as HTMLInputElement).checked)}
+                ariaLabel="Toggle scan root {root.path}"
+                onchange={(next) => onToggleRoot(root.id, next)}
               />
               <span class="mono">{root.path}</span>
-            </label>
-            <button type="button" class="btn btn-ghost btn-sm" onclick={() => onRemoveRoot(root.id)}>
-              Remove
-            </button>
+            </div>
+            <div class="root-actions">
+              <button
+                type="button"
+                class="btn btn-ghost btn-sm"
+                title="Scan only this folder"
+                onclick={() => onScanRoot(root.path)}
+              >
+                <Icon name="scan" size={13} />
+                <span>Scan</span>
+              </button>
+              <button type="button" class="btn btn-ghost btn-sm" onclick={() => onRemoveRoot(root.id)}>
+                <Icon name="trash" size={13} />
+                <span>Remove</span>
+              </button>
+            </div>
           </div>
         {/each}
       </div>
@@ -130,7 +157,10 @@
         bind:value={newPattern}
         onkeydown={(e) => e.key === 'Enter' && submitPattern()}
       />
-      <button type="button" class="btn btn-sm" disabled={!newPattern.trim()} onclick={submitPattern}>Add</button>
+      <button type="button" class="btn" disabled={!newPattern.trim()} onclick={submitPattern}>
+        <Icon name="plus" size={14} />
+        <span>Add</span>
+      </button>
     </div>
 
     {#if exclusions.length === 0}
@@ -141,7 +171,8 @@
           <div class="item-row">
             <span class="mono">{ex.pattern}</span>
             <button type="button" class="btn btn-ghost btn-sm" onclick={() => onRemoveExclusion(ex.id)}>
-              Remove
+              <Icon name="trash" size={13} />
+              <span>Remove</span>
             </button>
           </div>
         {/each}
@@ -183,6 +214,48 @@
         <option value="permanent">Permanent delete (default)</option>
         <option value="recycleBin">Move to Recycle Bin</option>
       </select>
+    </div>
+  </section>
+
+  <section class="card section">
+    <div class="section-head">
+      <div>
+        <h2>Auto-watch folders</h2>
+        <p class="muted">
+          Watch enabled scan roots for new or cleaned projects and refresh only the changed project automatically — no full rescan needed.
+        </p>
+      </div>
+      <div class="toggle-label">
+        <Toggle
+          checked={settings.autoWatch}
+          ariaLabel="Auto-watch folders"
+          onchange={(next) => onChangeAutoWatch(next)}
+        />
+        <span>Watch changes</span>
+      </div>
+    </div>
+  </section>
+
+  <section class="card section">
+    <div class="section-head">
+      <div>
+        <h2>System tray</h2>
+        <p class="muted">Keep OpenCargoManager running in the tray when closing the window. Use the tray menu to quit completely.</p>
+      </div>
+      <div class="toggle-label">
+        <Toggle
+          checked={settings.closeToTray}
+          ariaLabel="Close to system tray"
+          onchange={(next) => onChangeCloseToTray(next)}
+        />
+        <span>Close to tray</span>
+      </div>
+    </div>
+    <div>
+      <button type="button" class="btn btn-sm" onclick={onQuitApp}>
+        <Icon name="power" size={14} />
+        <span>Quit OpenCargoManager</span>
+      </button>
     </div>
   </section>
 
@@ -254,6 +327,7 @@
 
   .add-row {
     display: flex;
+    align-items: center;
     gap: 8px;
   }
 
@@ -273,7 +347,7 @@
     justify-content: space-between;
     gap: 10px;
     padding: 6px 10px;
-    border-radius: 4px;
+    border-radius: var(--radius-sm);
     border: 1px solid var(--line-subtle);
     background: var(--surface-alt);
   }
@@ -285,6 +359,23 @@
     cursor: pointer;
     min-width: 0;
     word-break: break-all;
+  }
+
+  .root-actions {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    flex-shrink: 0;
+  }
+
+  .toggle-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    cursor: pointer;
+    font-size: 13px;
+    font-weight: 500;
+    white-space: nowrap;
   }
 
   .empty-line {

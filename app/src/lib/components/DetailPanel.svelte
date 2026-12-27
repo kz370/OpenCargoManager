@@ -2,6 +2,8 @@
   import type { Item, ProjectRecord } from '../types';
   import { formatBytes, formatRelativeTime, kindLabel } from '../format';
   import SafetyBadge from './SafetyBadge.svelte';
+  import Icon from './Icon.svelte';
+  import Toggle from './Toggle.svelte';
 
   let {
     project,
@@ -43,7 +45,7 @@
   <div class="drawer-backdrop" onclick={onClose} role="presentation"></div>
 {/if}
 
-<aside class="detail" class:drawer aria-label="Project details">
+<aside class={['detail', drawer && 'drawer']} aria-label="Project details">
   {#if !project}
     <div class="empty">
       <p class="muted">Select a project to inspect profiles, target triples, and artifacts.</p>
@@ -52,15 +54,17 @@
     <div class="header">
       <div class="title-row">
         <h2 class="title" title={project.name}>{project.name}</h2>
-        <button type="button" class="btn btn-ghost btn-sm" onclick={onClose} aria-label="Close detail panel">
-          <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6">
-            <path d="M4 4l8 8M12 4l-8 8" stroke-linecap="round" />
-          </svg>
+        <button type="button" class="btn btn-ghost btn-sm btn-icon-only" onclick={onClose} aria-label="Close detail panel">
+          <Icon name="x" size={14} />
         </button>
       </div>
       <div class="total num">{formatBytes(project.totalBytes)}</div>
       <div class="tags">
-        <SafetyBadge safety={project.safety} inUse={project.inUse} />
+        <SafetyBadge
+          safety={project.safety}
+          inUse={project.inUse}
+          clean={!project.hasTarget && project.totalBytes === 0 && project.items.length === 0}
+        />
         {#if project.isTauri}<span class="tag">Tauri</span>{/if}
         {#if project.isWorkspace}<span class="tag">Workspace</span>{/if}
         {#if project.isOrphan}<span class="tag">Orphaned</span>{/if}
@@ -101,18 +105,30 @@
     <section class="section">
       <h3 class="section-title">Breakdown</h3>
       {#if sortedItems.length === 0}
-        <p class="muted small">No deletable profile or incremental folders found.</p>
+        <p class="muted small">
+          {project.hasTarget
+            ? 'No deletable profile or incremental folders found.'
+            : 'Clean project — no target build output on disk yet.'}
+        </p>
       {:else}
         <div class="item-list">
           {#each sortedItems as item (item.id)}
-            {@const disabled = item.safety === 'keep' || item.inUse}
-            {@const checked = selectedItemIds.has(item.id)}
-            <label class="item-row" class:disabled class:checked class:indent={item.kind === 'incremental'}>
-              <input
-                type="checkbox"
-                class="checkbox"
-                {checked}
-                {disabled}
+            <div
+              class={[
+                'item-row',
+                (item.safety === 'keep' || item.inUse) && 'disabled',
+                selectedItemIds.has(item.id) && 'checked',
+                item.kind === 'incremental' && 'indent',
+              ]}
+              onclick={() => {
+                if (item.safety !== 'keep' && !item.inUse) onToggleItem(item);
+              }}
+              role="presentation"
+            >
+              <Toggle
+                checked={selectedItemIds.has(item.id)}
+                disabled={item.safety === 'keep' || item.inUse}
+                ariaLabel="Select {itemLabel(item)}"
                 onchange={() => onToggleItem(item)}
               />
               <div class="item-info">
@@ -125,7 +141,7 @@
                 </div>
                 <div class="item-note muted">{item.note}</div>
               </div>
-            </label>
+            </div>
           {/each}
         </div>
       {/if}
@@ -143,7 +159,8 @@
           {/each}
         </div>
         <button type="button" class="btn btn-sm rescue-btn" onclick={() => onRescue(project)}>
-          Rescue {project.artifacts.length} {project.artifacts.length === 1 ? 'file' : 'files'}
+          <Icon name="archive" size={14} />
+          <span>Rescue {project.artifacts.length} {project.artifacts.length === 1 ? 'file' : 'files'}</span>
         </button>
       </section>
     {/if}
@@ -159,16 +176,18 @@
   }
 
   .detail {
-    width: 316px;
+    width: 328px;
     flex-shrink: 0;
     height: 100%;
     overflow-y: auto;
-    background: var(--surface);
-    border-left: 1px solid var(--line);
-    padding: 16px;
+    background: var(--glass-bg);
+    backdrop-filter: blur(12px) saturate(140%);
+    -webkit-backdrop-filter: blur(12px) saturate(140%);
+    border-left: 1px solid var(--glass-border);
+    padding: 18px;
     display: flex;
     flex-direction: column;
-    gap: 16px;
+    gap: 18px;
   }
 
   .detail.drawer {

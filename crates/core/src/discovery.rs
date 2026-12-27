@@ -6,7 +6,7 @@ use crate::safety::{
 };
 use crate::sizing::analyze_target_dir;
 use globset::{Glob, GlobSet, GlobSetBuilder};
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -21,6 +21,7 @@ pub struct DiscoveredTarget {
     pub is_tauri: bool,
     pub is_workspace: bool,
     pub is_orphan: bool,
+    pub has_target: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -107,8 +108,9 @@ where
 
     // Map canonical target dir -> discovered project references
     let mut by_target: BTreeMap<String, DiscoveredTarget> = BTreeMap::new();
-    let mut manifest_dirs: HashMap<String, PathBuf> = HashMap::new();
+    let mut workspace_roots: HashSet<String> = HashSet::new();
     let mut workspace_member_roots: HashSet<String> = HashSet::new();
+    let mut tauri_parent_roots: HashSet<String> = HashSet::new();
 
     for root in roots {
         if cancel.load(Ordering::Relaxed) {
@@ -158,15 +160,31 @@ where
             if has_manifest {
                 let info = parse_manifest(&dir, &manifest_path);
                 let is_tauri = is_tauri_project(&dir, &info);
-                manifest_dirs.insert(norm_key(&dir), dir.clone());
+                let project_clean = canonical_clean(&dir).unwrap_or_else(|_| dir.clone());
+                let pkey = norm_key(&project_clean);
 
-                // Mark declared workspace member dirs so we don't report redundant orphans.
+                // Track workspace roots & member roots so members sharing a workspace target aren't duplicated.
                 if info.is_workspace {
+                    workspace_roots.insert(pkey.clone());
                     for mem in &info.workspace_members {
                         let resolved = resolve_workspace_members(&dir, mem);
                         for mdir in resolved {
-                            workspace_member_roots.insert(norm_key(&mdir));
+                            let m_clean = canonical_clean(&mdir).unwrap_or(mdir);
+                            workspace_member_roots.insert(norm_key(&m_clean));
                         }
+                    }
+                }
+
+                // If this is `src-tauri/`, remember its parent as a Tauri app root (for workspace Tauri repos).
+                if is_tauri
+                    && dir
+                        .file_name()
+                        .and_then(|n| n.to_str())
+                        .map(|n| n.eq_ignore_ascii_case("src-tauri"))
+                        .unwrap_or(false)
+                {
+                    if let Some(parent) = project_clean.parent() {
+                        tauri_parent_roots.insert(norm_key(parent));
                     }
                 }
 
@@ -174,24 +192,33 @@ where
                 let custom_target = find_custom_target_dir(&dir);
                 let target_candidate = custom_target.unwrap_or_else(|| dir.join("target"));
 
-                if target_candidate.is_dir()
-                    && !is_reparse_or_symlink(&target_candidate)
-                    && has_cargo_target_evidence(&target_candidate)
-                {
-                    let real_target = canonical_clean(&target_candidate)
-                        .unwrap_or_else(|_| strip_verbatim_prefix(&target_candidate));
-                    let tkey = norm_key(&real_target);
-                    let project_clean = canonical_clean(&dir).unwrap_or_else(|_| dir.clone());
+                // Never follow or record a symlinked/junctioned target directory (Rule 2).
+                if target_candidate.exists() && is_reparse_or_symlink(&target_candidate) {
+                    continue;
+                }
 
+                let target_has_evidence =
+                    target_candidate.is_dir() && has_cargo_target_evidence(&target_candidate);
+
+                let real_target = if target_has_evidence {
+                    canonical_clean(&target_candidate)
+                        .unwrap_or_else(|_| strip_verbatim_prefix(&target_candidate))
+                } else {
+                    strip_verbatim_prefix(&target_candidate)
+                };
+                let tkey = norm_key(&real_target);
+
+                if target_has_evidence {
                     // Skip target if explicitly excluded
                     if !is_excluded(&real_target, &exclusions) {
                         by_target
                             .entry(tkey)
                             .and_modify(|existing| {
-                                if existing.is_orphan {
+                                if existing.is_orphan || !existing.has_target {
                                     existing.primary_root = project_clean.clone();
                                     existing.name = info.name.clone();
                                     existing.is_orphan = false;
+                                    existing.has_target = true;
                                 }
                                 if !existing.shared_projects.iter().any(|p| paths_equal(p, &project_clean)) {
                                     existing.shared_projects.push(project_clean.clone());
@@ -207,6 +234,36 @@ where
                                 is_tauri,
                                 is_workspace: info.is_workspace,
                                 is_orphan: false,
+                                has_target: true,
+                            });
+                    }
+                } else if !workspace_member_roots.contains(&pkey)
+                    && !is_excluded(&real_target, &exclusions)
+                {
+                    // Keep clean / unbuilt projects visible (0 B) so cleaned repos don't disappear.
+                    // Skip workspace members without their own target dir so we don't clutter with subcrates.
+                    let is_src_tauri_of_workspace = dir
+                        .file_name()
+                        .and_then(|n| n.to_str())
+                        .map(|n| n.eq_ignore_ascii_case("src-tauri"))
+                        .unwrap_or(false)
+                        && project_clean
+                            .parent()
+                            .map(|p| workspace_roots.contains(&norm_key(p)))
+                            .unwrap_or(false);
+
+                    if !is_src_tauri_of_workspace {
+                        by_target
+                            .entry(tkey)
+                            .or_insert_with(|| DiscoveredTarget {
+                                primary_root: project_clean.clone(),
+                                name: info.name.clone(),
+                                target_path: real_target,
+                                shared_projects: vec![project_clean],
+                                is_tauri,
+                                is_workspace: info.is_workspace,
+                                is_orphan: false,
+                                has_target: false,
                             });
                     }
                 }
@@ -240,6 +297,7 @@ where
                         is_tauri: false,
                         is_workspace: false,
                         is_orphan: true,
+                        has_target: true,
                     });
                 }
                 // Do not recurse inside a Cargo target directory.
@@ -282,6 +340,12 @@ where
     }
 
     let mut targets: Vec<DiscoveredTarget> = by_target.into_values().collect();
+    // Propagate Tauri flag up to workspace roots that contain a `src-tauri/` app.
+    for t in &mut targets {
+        if !t.is_tauri && tauri_parent_roots.contains(&norm_key(&t.primary_root)) {
+            t.is_tauri = true;
+        }
+    }
     // Sort deterministically by name then target_path
     targets.sort_by(|a, b| {
         a.name
@@ -319,26 +383,39 @@ where
         } else {
             Some(target.primary_root.as_path())
         };
-        let analysis =
-            analyze_target_dir(proj_root_opt, &target.target_path, monitor, cancel)?;
-        let items = analysis.items;
-        let artifacts = analysis.artifacts;
-        let total_bytes = analysis.total_bytes;
-        let last_modified = analysis.last_modified;
-        let in_use_reason = analysis.in_use_reason;
+        let (items, artifacts, total_bytes, last_modified, in_use, in_use_reason, safety) =
+            if target.has_target && target.target_path.is_dir() {
+                let analysis =
+                    analyze_target_dir(proj_root_opt, &target.target_path, monitor, cancel)?;
+                let in_use = analysis.in_use_reason.is_some();
+                let safety = if analysis.items.is_empty() {
+                    Safety::Keep
+                } else if analysis.items.iter().all(|i| i.safety == Safety::Safe) {
+                    Safety::Safe
+                } else if analysis.items.iter().any(|i| i.safety == Safety::NeedsInternet) {
+                    Safety::NeedsInternet
+                } else {
+                    Safety::SlowRebuild
+                };
+                (
+                    analysis.items,
+                    analysis.artifacts,
+                    analysis.total_bytes,
+                    analysis.last_modified,
+                    in_use,
+                    analysis.in_use_reason,
+                    safety,
+                )
+            } else {
+                // Clean / unbuilt project: still show it in the list with 0 B.
+                let mtime = fs::symlink_metadata(target.primary_root.join("Cargo.toml"))
+                    .ok()
+                    .map(|m| crate::sizing::mtime_secs(&m))
+                    .unwrap_or(0);
+                (Vec::new(), Vec::new(), 0, mtime, false, None, Safety::Keep)
+            };
 
-        let in_use = in_use_reason.is_some();
-        // Project-level safety summary: safest if only incremental exists, else worst deletable safety.
-        let safety = if items.is_empty() {
-            Safety::Keep
-        } else if items.iter().all(|i| i.safety == Safety::Safe) {
-            Safety::Safe
-        } else if items.iter().any(|i| i.safety == Safety::NeedsInternet) {
-            Safety::NeedsInternet
-        } else {
-            Safety::SlowRebuild
-        };
-
+        let has_target = target.has_target && target.target_path.is_dir();
         let record = ProjectRecord {
             id: 0,
             root_path: target.primary_root,
@@ -348,6 +425,7 @@ where
             is_tauri: target.is_tauri,
             is_workspace: target.is_workspace,
             is_orphan: target.is_orphan,
+            has_target,
             total_bytes,
             last_modified,
             last_seen: now,

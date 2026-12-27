@@ -1,14 +1,132 @@
+use notify::{Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 use ocm_core::{
     AppSettings, CleanPlan, CleanupHistoryRecord, CleanupSummary, DeleteMode, DiskUsageBreakdown,
     Engine, Exclusion, Item, ProjectFilter, ProjectRecord, RescueResult, ScanDoneEvent, ScanRoot,
     ToolchainInfo,
 };
+use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::Arc;
-use tauri::{AppHandle, Emitter, Manager, State};
+use std::sync::{mpsc, Arc, Mutex};
+use std::time::{Duration, Instant};
+use tauri::menu::{Menu, MenuItem};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::{AppHandle, Emitter, Manager, State, WindowEvent};
 
 struct AppState {
     engine: Arc<Engine>,
+    watcher: Mutex<Option<RecommendedWatcher>>,
+    watch_tx: mpsc::Sender<PathBuf>,
+}
+
+/// Returns true for watcher event paths we should completely ignore (compiler output storms, VCS, JS deps).
+fn is_ignored_watch_path(path: &std::path::Path) -> bool {
+    for comp in path.components() {
+        if let Some(s) = comp.as_os_str().to_str() {
+            if matches!(
+                s,
+                ".git" | "node_modules" | ".hg" | ".svn" | "deps" | "incremental" | ".fingerprint" | "build"
+            ) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// Rebuilds the active directory watcher to match all currently enabled scan roots (if `auto_watch` is on).
+fn sync_watcher(state: &AppState) {
+    let enabled = state
+        .engine
+        .get_settings()
+        .map(|s| s.auto_watch)
+        .unwrap_or(false);
+
+    if !enabled {
+        *state.watcher.lock().expect("watcher mutex poisoned") = None;
+        return;
+    }
+
+    let roots: Vec<PathBuf> = state
+        .engine
+        .list_scan_roots()
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|r| r.enabled && r.path.is_dir())
+        .map(|r| r.path)
+        .collect();
+
+    let tx = state.watch_tx.clone();
+    let Ok(mut watcher) = notify::recommended_watcher(move |res: notify::Result<Event>| {
+        let Ok(ev) = res else { return };
+        if !matches!(
+            ev.kind,
+            EventKind::Create(_) | EventKind::Modify(_) | EventKind::Remove(_)
+        ) {
+            return;
+        }
+        for path in ev.paths {
+            if !is_ignored_watch_path(&path) {
+                let _ = tx.send(path);
+            }
+        }
+    }) else {
+        return;
+    };
+
+    for root in roots {
+        let _ = watcher.watch(&root, RecursiveMode::Recursive);
+    }
+
+    *state.watcher.lock().expect("watcher mutex poisoned") = Some(watcher);
+}
+
+/// Background debounce worker that refreshes ONLY the single project affected by watcher events.
+fn spawn_watch_worker(app: AppHandle, engine: Arc<Engine>, rx: mpsc::Receiver<PathBuf>) {
+    std::thread::spawn(move || {
+        let mut pending: HashMap<PathBuf, Instant> = HashMap::new();
+        let debounce = Duration::from_millis(1800);
+
+        loop {
+            match rx.recv_timeout(Duration::from_millis(500)) {
+                Ok(path) => {
+                    pending.insert(path, Instant::now());
+                }
+                Err(mpsc::RecvTimeoutError::Timeout) => {}
+                Err(mpsc::RecvTimeoutError::Disconnected) => break,
+            }
+
+            let now = Instant::now();
+            let ready: Vec<PathBuf> = pending
+                .iter()
+                .filter(|(_, ts)| now.duration_since(**ts) >= debounce)
+                .map(|(p, _)| p.clone())
+                .collect();
+
+            if ready.is_empty() {
+                continue;
+            }
+            for p in &ready {
+                pending.remove(p);
+            }
+
+            let auto_watch = engine.get_settings().map(|s| s.auto_watch).unwrap_or(false);
+            if !auto_watch {
+                pending.clear();
+                continue;
+            }
+
+            let mut refreshed_any = false;
+            for p in ready {
+                if let Ok(Some(proj)) = engine.refresh_project_path(&p) {
+                    let _ = app.emit("scan:item", proj);
+                    refreshed_any = true;
+                }
+            }
+            if refreshed_any {
+                let _ = app.emit("watch:updated", ());
+            }
+        }
+    });
 }
 
 fn map_err<E: std::fmt::Display>(err: E) -> String {
@@ -36,18 +154,39 @@ fn set_first_run_complete(state: State<'_, AppState>, complete: bool) -> Result<
 }
 
 #[tauri::command]
+fn set_close_to_tray(state: State<'_, AppState>, enabled: bool) -> Result<(), String> {
+    state.engine.set_close_to_tray(enabled).map_err(map_err)
+}
+
+#[tauri::command]
+fn set_auto_watch(state: State<'_, AppState>, enabled: bool) -> Result<(), String> {
+    state.engine.set_auto_watch(enabled).map_err(map_err)?;
+    sync_watcher(&state);
+    Ok(())
+}
+
+#[tauri::command]
+fn quit_app(app: AppHandle) {
+    app.exit(0);
+}
+
+#[tauri::command]
 fn list_scan_roots(state: State<'_, AppState>) -> Result<Vec<ScanRoot>, String> {
     state.engine.list_scan_roots().map_err(map_err)
 }
 
 #[tauri::command]
 fn add_scan_root(state: State<'_, AppState>, path: String) -> Result<ScanRoot, String> {
-    state.engine.add_scan_root(&PathBuf::from(path)).map_err(map_err)
+    let root = state.engine.add_scan_root(&PathBuf::from(path)).map_err(map_err)?;
+    sync_watcher(&state);
+    Ok(root)
 }
 
 #[tauri::command]
 fn remove_scan_root(state: State<'_, AppState>, id: i64) -> Result<(), String> {
-    state.engine.remove_scan_root(id).map_err(map_err)
+    state.engine.remove_scan_root(id).map_err(map_err)?;
+    sync_watcher(&state);
+    Ok(())
 }
 
 #[tauri::command]
@@ -56,7 +195,49 @@ fn set_scan_root_enabled(
     id: i64,
     enabled: bool,
 ) -> Result<(), String> {
-    state.engine.set_scan_root_enabled(id, enabled).map_err(map_err)
+    state.engine.set_scan_root_enabled(id, enabled).map_err(map_err)?;
+    sync_watcher(&state);
+    Ok(())
+}
+
+#[tauri::command]
+fn scan_root(app: AppHandle, state: State<'_, AppState>, path: String) -> Result<(), String> {
+    let engine = Arc::clone(&state.engine);
+    let root = PathBuf::from(path);
+
+    std::thread::spawn(move || {
+        let app_progress = app.clone();
+        let app_item = app.clone();
+        let result = engine.scan_single_root(
+            &root,
+            move |progress| {
+                let _ = app_progress.emit("scan:progress", progress);
+            },
+            move |project| {
+                let _ = app_item.emit("scan:item", project);
+            },
+        );
+        match result {
+            Ok(done) => {
+                let _ = app.emit("scan:done", done);
+            }
+            Err(err) => {
+                let _ = app.emit(
+                    "scan:done",
+                    ScanDoneEvent {
+                        projects: 0,
+                        cache_items: 0,
+                        total_bytes: 0,
+                        cancelled: false,
+                        duration_ms: 0,
+                        warnings: vec![err.to_string()],
+                    },
+                );
+            }
+        }
+    });
+
+    Ok(())
 }
 
 #[tauri::command]
@@ -230,18 +411,88 @@ pub fn run() {
                 .unwrap_or_else(|_| PathBuf::from("."))
                 .join("ocm.db");
             let engine = Arc::new(Engine::open(&db_path).expect("failed to initialize database"));
-            app.manage(AppState { engine });
+            let (watch_tx, watch_rx) = mpsc::channel::<PathBuf>();
+            let state = AppState {
+                engine: Arc::clone(&engine),
+                watcher: Mutex::new(None),
+                watch_tx,
+            };
+            sync_watcher(&state);
+            app.manage(state);
+            spawn_watch_worker(app.handle().clone(), engine, watch_rx);
+
+            // Build system tray icon & menu
+            let show_item = MenuItem::with_id(app, "show", "Open OpenCargoManager", true, None::<&str>)?;
+            let quit_item = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
+            let tray_menu = Menu::with_items(app, &[&show_item, &quit_item])?;
+
+            let mut tray_builder = TrayIconBuilder::with_id("main-tray")
+                .menu(&tray_menu)
+                .tooltip("OpenCargoManager")
+                .show_menu_on_left_click(false)
+                .on_menu_event(|app, event| match event.id.as_ref() {
+                    "show" => {
+                        if let Some(win) = app.get_webview_window("main") {
+                            let _ = win.unminimize();
+                            let _ = win.show();
+                            let _ = win.set_focus();
+                        }
+                    }
+                    "quit" => {
+                        app.exit(0);
+                    }
+                    _ => {}
+                })
+                .on_tray_icon_event(|tray, event| {
+                    if let TrayIconEvent::Click {
+                        button: MouseButton::Left,
+                        button_state: MouseButtonState::Up,
+                        ..
+                    } = event
+                    {
+                        let app = tray.app_handle();
+                        if let Some(win) = app.get_webview_window("main") {
+                            let _ = win.unminimize();
+                            let _ = win.show();
+                            let _ = win.set_focus();
+                        }
+                    }
+                });
+
+            if let Some(icon) = app.default_window_icon() {
+                tray_builder = tray_builder.icon(icon.clone());
+            }
+            let _ = tray_builder.build(app)?;
+
             Ok(())
+        })
+        .on_window_event(|window, event| {
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                let should_hide = window
+                    .app_handle()
+                    .try_state::<AppState>()
+                    .and_then(|state| state.engine.get_settings().ok())
+                    .map(|s| s.close_to_tray)
+                    .unwrap_or(false);
+                if should_hide {
+                    api.prevent_close();
+                    let _ = window.hide();
+                }
+            }
         })
         .invoke_handler(tauri::generate_handler![
             get_settings,
             set_theme,
             set_delete_mode,
             set_first_run_complete,
+            set_close_to_tray,
+            set_auto_watch,
+            quit_app,
             list_scan_roots,
             add_scan_root,
             remove_scan_root,
             set_scan_root_enabled,
+            scan_root,
             list_exclusions,
             add_exclusion,
             remove_exclusion,

@@ -30,8 +30,7 @@
         {#if seg.bytes > 0}
           <button
             type="button"
-            class="seg"
-            class:dimmed={hoveredKey !== null && hoveredKey !== seg.key}
+            class={['seg', hoveredKey !== null && hoveredKey !== seg.key && 'dimmed']}
             style="width: {Math.max(seg.pct, 0.8)}%; background: {seg.color};"
             title="{seg.label}: {formatBytes(seg.bytes)} ({seg.pct.toFixed(1)}%)"
             aria-label="{seg.label}: {formatBytes(seg.bytes)}"
@@ -48,8 +47,7 @@
   <div class="legend">
     {#each segments as seg (seg.key)}
       <div
-        class="legend-item"
-        class:active={hoveredKey === seg.key}
+        class={['legend-item', hoveredKey === seg.key && 'active']}
         onmouseenter={() => (hoveredKey = seg.key)}
         onmouseleave={() => (hoveredKey = null)}
         role="presentation"
@@ -72,17 +70,19 @@
   .strip {
     display: flex;
     width: 100%;
-    height: 16px;
-    border-radius: 4px;
+    height: 14px;
+    border-radius: 999px;
     overflow: hidden;
     background: var(--line-subtle);
     border: 1px solid var(--line);
-    gap: 1px;
+    gap: 1.5px;
+    padding: 1px;
   }
 
   .strip-empty {
     width: 100%;
     height: 100%;
+    border-radius: 999px;
     background: var(--line-subtle);
   }
 
@@ -91,7 +91,12 @@
     border: 0;
     padding: 0;
     cursor: default;
-    transition: opacity 120ms ease;
+    border-radius: 999px;
+    transition: opacity 140ms ease, filter 140ms ease;
+  }
+
+  .seg:hover {
+    filter: brightness(1.06);
   }
 
   .seg.dimmed {
@@ -107,11 +112,11 @@
   .legend-item {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
-    font-size: 12px;
+    gap: 7px;
+    font-size: 12.5px;
     color: var(--muted);
-    padding: 2px 4px;
-    border-radius: 4px;
+    padding: 3px 8px;
+    border-radius: 999px;
     transition: color 120ms ease, background-color 120ms ease;
   }
 
