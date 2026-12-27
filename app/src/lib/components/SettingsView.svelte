@@ -70,18 +70,60 @@
   let rescueFolderBytes = $state(0);
   let appInfo = $state<AppInfo | null>(null);
   let updateChecking = $state(false);
+  let updateInstalling = $state(false);
+  let updateNotice = $state<string | null>(null);
   let updateResult = $state<UpdateCheckResult | null>(null);
   let updateError = $state<string | null>(null);
+
+  type SettingsTab = 'general' | 'folders' | 'editors' | 'about';
+  const validSettingsTabs: SettingsTab[] = ['general', 'folders', 'editors', 'about'];
+  function loadSavedSettingsTab(): SettingsTab {
+    try {
+      const saved = localStorage.getItem('ocm-settings-tab') as SettingsTab | null;
+      if (saved && validSettingsTabs.includes(saved)) return saved;
+    } catch {
+      // Ignore storage errors
+    }
+    return 'general';
+  }
+  let activeTab = $state<SettingsTab>(loadSavedSettingsTab());
+  $effect(() => {
+    try {
+      localStorage.setItem('ocm-settings-tab', activeTab);
+    } catch {
+      // Ignore storage errors
+    }
+  });
 
   async function runUpdateCheck() {
     updateChecking = true;
     updateError = null;
+    updateNotice = null;
     try {
       updateResult = await api.checkForUpdates();
     } catch (e) {
       updateError = String(e);
     } finally {
       updateChecking = false;
+    }
+  }
+
+  async function installUpdate() {
+    if (!updateResult?.installerUrl || !updateResult?.sumsUrl) return;
+    updateInstalling = true;
+    updateError = null;
+    updateNotice = null;
+    try {
+      await api.downloadAndInstallUpdate(
+        updateResult.latestVersion,
+        updateResult.installerUrl,
+        updateResult.sumsUrl
+      );
+      updateNotice = `Verified SHA-256 and launched OpenCargoManager ${updateResult.latestVersion} installer.`;
+    } catch (e) {
+      updateError = String(e);
+    } finally {
+      updateInstalling = false;
     }
   }
 
@@ -233,13 +275,62 @@
 </script>
 
 <div class="page-shell">
-  <div class="page-header-fixed">
-    <div class="page-stack page-narrow">
+  <div class="page-header-fixed settings-header-fixed">
+    <div class="page-stack page-narrow settings-header-stack">
       <div class="page-header card">
         <div class="page-header-main">
           <h1 class="page-title">Settings</h1>
-          <p class="page-sub">Configure scan roots, exclusions, editors, theme, and background behavior.</p>
+          <p class="page-sub">Configure appearance, folders, editors, updates, and background behavior.</p>
         </div>
+      </div>
+
+      <div class="tabs-bar" role="tablist" aria-label="Settings sections">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'general'}
+          class={['tab-btn', activeTab === 'general' && 'active']}
+          onclick={() => (activeTab = 'general')}
+        >
+          <Icon name="settings" size={13} />
+          <span>General</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'folders'}
+          class={['tab-btn', activeTab === 'folders' && 'active']}
+          onclick={() => (activeTab = 'folders')}
+        >
+          <Icon name="folder" size={13} />
+          <span>Folders</span>
+          {#if roots.length > 0}
+            <span class="tab-count num">{roots.length}</span>
+          {/if}
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'editors'}
+          class={['tab-btn', activeTab === 'editors' && 'active']}
+          onclick={() => (activeTab = 'editors')}
+        >
+          <Icon name="code" size={13} />
+          <span>Editors &amp; Debug</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'about'}
+          class={['tab-btn', activeTab === 'about' && 'active']}
+          onclick={() => (activeTab = 'about')}
+        >
+          <Icon name="refreshAll" size={13} />
+          <span>Updates &amp; About</span>
+          {#if updateResult?.status === 'updateAvailable'}
+            <span class="tab-count tab-count-warn">1</span>
+          {/if}
+        </button>
       </div>
     </div>
   </div>
@@ -251,6 +342,7 @@
       <div class="error" role="alert">{error}</div>
     {/if}
 
+  {#if activeTab === 'general'}
   <section class="card section">
     <div class="section-head">
       <div>
@@ -292,6 +384,100 @@
     </div>
   </section>
 
+  <section class="card section">
+    <div class="section-head">
+      <div>
+        <h2>Deletion method</h2>
+        <p class="muted">
+          Permanent deletion frees gigabytes immediately. Moving huge targets to the Recycle Bin frees no space until emptied.
+        </p>
+      </div>
+      <select
+        class="select"
+        value={settings.deleteMode}
+        onchange={(e) => onChangeDeleteMode((e.currentTarget as HTMLSelectElement).value as DeleteMode)}
+      >
+        <option value="permanent">Permanent delete (default)</option>
+        <option value="recycleBin">Move to Recycle Bin</option>
+      </select>
+    </div>
+  </section>
+
+  <section class="card section">
+    <div class="section-head">
+      <div>
+        <h2>Auto-watch folders</h2>
+        <p class="muted">
+          Watch enabled scan roots for new or cleaned projects and refresh only the changed project automatically — no full rescan needed.
+        </p>
+      </div>
+      <div class="toggle-label">
+        <Toggle
+          checked={settings.autoWatch}
+          ariaLabel="Auto-watch folders"
+          onchange={(next) => onChangeAutoWatch(next)}
+        />
+        <span>Watch changes</span>
+      </div>
+    </div>
+  </section>
+
+  <section class="card section">
+    <div class="section-head">
+      <div>
+        <h2>Start with Windows</h2>
+        <p class="muted">Launch OpenCargoManager automatically when you sign in so watching and scheduled rules keep running.</p>
+      </div>
+      <div class="toggle-label">
+        <Toggle
+          checked={settings.startWithWindows}
+          ariaLabel="Start with Windows"
+          onchange={(next) => onChangeStartWithWindows(next)}
+        />
+        <span>{settings.startWithWindows ? 'Enabled' : 'Disabled'}</span>
+      </div>
+    </div>
+    <div class="section-head" style="padding-top: var(--space-3); border-top: 1px solid var(--line-subtle);">
+      <div>
+        <h3 style="margin: 0; font-size: var(--text-base); font-weight: 600;">Start minimized</h3>
+        <p class="muted">Start hidden to the system tray (or minimized if close to tray is off). Passes <code>--minimized</code> when launching with Windows.</p>
+      </div>
+      <div class="toggle-label">
+        <Toggle
+          checked={settings.startMinimized}
+          ariaLabel="Start minimized"
+          onchange={(next) => onChangeStartMinimized(next)}
+        />
+        <span>{settings.startMinimized ? 'Enabled' : 'Disabled'}</span>
+      </div>
+    </div>
+  </section>
+
+  <section class="card section">
+    <div class="section-head">
+      <div>
+        <h2>System tray</h2>
+        <p class="muted">Keep OpenCargoManager running in the tray when closing the window. Use the tray menu to quit completely.</p>
+      </div>
+      <div class="toggle-label">
+        <Toggle
+          checked={settings.closeToTray}
+          ariaLabel="Close to system tray"
+          onchange={(next) => onChangeCloseToTray(next)}
+        />
+        <span>Close to tray</span>
+      </div>
+    </div>
+    <div>
+      <button type="button" class="btn btn-sm" onclick={onQuitApp}>
+        <Icon name="power" size={14} />
+        <span>Quit OpenCargoManager</span>
+      </button>
+    </div>
+  </section>
+  {/if}
+
+  {#if activeTab === 'folders'}
   <section class="card section">
     <div class="section-head">
       <div>
@@ -399,22 +585,100 @@
   <section class="card section">
     <div class="section-head">
       <div>
-        <h2>Deletion method</h2>
-        <p class="muted">
-          Permanent deletion frees gigabytes immediately. Moving huge targets to the Recycle Bin frees no space until emptied.
-        </p>
+        <h2>Data &amp; rescue folders</h2>
+        <p class="muted">Default data folder is <code>&lt;user home&gt;\OpenCargoManager</code>. Rescued artifacts are never auto-cleaned.</p>
+      </div>
+      {#if rescueFolderPath}
+        <div class="root-actions">
+          <span class="tag tag-accent num">{formatBytes(rescueFolderBytes)} rescued</span>
+          <button type="button" class="btn btn-sm" onclick={() => void onOpenFolder(rescueFolderPath)}>
+            <Icon name="folder" size={13} />
+            <span>Open folder</span>
+          </button>
+        </div>
+      {/if}
+    </div>
+
+    <div class="add-row">
+      <input
+        type="text"
+        class="input mono"
+        placeholder="Data folder (blank = <user home>\OpenCargoManager)"
+        bind:value={dataDirInput}
+        aria-label="OpenCargoManager data folder"
+        onkeydown={(e) => e.key === 'Enter' && void saveDataDir()}
+      />
+      <button type="button" class="btn btn-sm" onclick={() => void pickDataDir()}>
+        <Icon name="folder" size={13} />
+        <span>Browse…</span>
+      </button>
+      <button type="button" class="btn btn-sm" onclick={() => void saveDataDir()}>
+        <Icon name="check" size={13} />
+        <span>Save</span>
+      </button>
+    </div>
+
+    <div class="section-head" style="padding-top: var(--space-3); border-top: 1px solid var(--line-subtle);">
+      <div>
+        <h3 style="margin: 0; font-size: var(--text-base); font-weight: 600;">Default rescue destination</h3>
+        <p class="muted">Orphaned target folders always use the base folder.</p>
       </div>
       <select
         class="select"
-        value={settings.deleteMode}
-        onchange={(e) => onChangeDeleteMode((e.currentTarget as HTMLSelectElement).value as DeleteMode)}
+        value={settings.rescueMode}
+        aria-label="Default rescue destination mode"
+        onchange={(e) => void changeRescueMode((e.currentTarget as HTMLSelectElement).value as 'base' | 'inProject')}
       >
-        <option value="permanent">Permanent delete (default)</option>
-        <option value="recycleBin">Move to Recycle Bin</option>
+        <option value="base">Base folder (&lt;base&gt;\&lt;project&gt;\&lt;date&gt;\)</option>
+        <option value="inProject">Inside project (&lt;project&gt;\rescue-artifacts)</option>
       </select>
     </div>
+
+    {#if settings.rescueMode === 'inProject'}
+      <div class="callout-hint">
+        OpenCargoManager will not edit your <code>.gitignore</code>. Add <code>rescue-artifacts/</code> to <code>.gitignore</code> if you do not want rescued binaries committed.
+      </div>
+    {/if}
+
+    <div class="add-row">
+      <input
+        type="text"
+        class="input mono"
+        placeholder="Custom rescue base folder (blank = <data folder>\Rescued)"
+        bind:value={rescueBaseInput}
+        aria-label="Custom rescue base folder"
+        onkeydown={(e) => e.key === 'Enter' && void saveRescueBase()}
+      />
+      <button type="button" class="btn btn-sm" onclick={() => void pickRescueBase()}>
+        <Icon name="folder" size={13} />
+        <span>Browse…</span>
+      </button>
+      <button type="button" class="btn btn-sm" onclick={() => void saveRescueBase()}>
+        <Icon name="check" size={13} />
+        <span>Save</span>
+      </button>
+    </div>
+    {#if rescueFolderPath}
+      <div class="muted small mono">Active rescue base: {rescueFolderPath}</div>
+    {/if}
   </section>
 
+  <section class="card section">
+    <h2>Detected environments</h2>
+    <div class="env-grid">
+      <div>
+        <div class="muted small">CARGO_HOME</div>
+        <div class="mono">{settings.cargoHome}</div>
+      </div>
+      <div>
+        <div class="muted small">RUSTUP_HOME</div>
+        <div class="mono">{settings.rustupHome}</div>
+      </div>
+    </div>
+  </section>
+  {/if}
+
+  {#if activeTab === 'editors'}
   <section class="card section">
     <div class="section-head">
       <div>
@@ -503,160 +767,6 @@
   <section class="card section">
     <div class="section-head">
       <div>
-        <h2>Auto-watch folders</h2>
-        <p class="muted">
-          Watch enabled scan roots for new or cleaned projects and refresh only the changed project automatically — no full rescan needed.
-        </p>
-      </div>
-      <div class="toggle-label">
-        <Toggle
-          checked={settings.autoWatch}
-          ariaLabel="Auto-watch folders"
-          onchange={(next) => onChangeAutoWatch(next)}
-        />
-        <span>Watch changes</span>
-      </div>
-    </div>
-  </section>
-
-  <section class="card section">
-    <div class="section-head">
-      <div>
-        <h2>Start with Windows</h2>
-        <p class="muted">Launch OpenCargoManager automatically when you sign in so watching and scheduled rules keep running.</p>
-      </div>
-      <div class="toggle-label">
-        <Toggle
-          checked={settings.startWithWindows}
-          ariaLabel="Start with Windows"
-          onchange={(next) => onChangeStartWithWindows(next)}
-        />
-        <span>{settings.startWithWindows ? 'Enabled' : 'Disabled'}</span>
-      </div>
-    </div>
-    <div class="section-head" style="padding-top: var(--space-3); border-top: 1px solid var(--line-subtle);">
-      <div>
-        <h3 style="margin: 0; font-size: var(--text-base); font-weight: 600;">Start minimized</h3>
-        <p class="muted">Start hidden to the system tray (or minimized if close to tray is off). Passes <code>--minimized</code> when launching with Windows.</p>
-      </div>
-      <div class="toggle-label">
-        <Toggle
-          checked={settings.startMinimized}
-          ariaLabel="Start minimized"
-          onchange={(next) => onChangeStartMinimized(next)}
-        />
-        <span>{settings.startMinimized ? 'Enabled' : 'Disabled'}</span>
-      </div>
-    </div>
-  </section>
-
-  <section class="card section">
-    <div class="section-head">
-      <div>
-        <h2>Data &amp; rescue folders</h2>
-        <p class="muted">Default data folder is <code>&lt;user home&gt;\OpenCargoManager</code>. Rescued artifacts are never auto-cleaned.</p>
-      </div>
-      {#if rescueFolderPath}
-        <div class="root-actions">
-          <span class="tag tag-accent num">{formatBytes(rescueFolderBytes)} rescued</span>
-          <button type="button" class="btn btn-sm" onclick={() => void onOpenFolder(rescueFolderPath)}>
-            <Icon name="folder" size={13} />
-            <span>Open folder</span>
-          </button>
-        </div>
-      {/if}
-    </div>
-
-    <div class="add-row">
-      <input
-        type="text"
-        class="input mono"
-        placeholder="Data folder (blank = <user home>\OpenCargoManager)"
-        bind:value={dataDirInput}
-        aria-label="OpenCargoManager data folder"
-        onkeydown={(e) => e.key === 'Enter' && void saveDataDir()}
-      />
-      <button type="button" class="btn btn-sm" onclick={() => void pickDataDir()}>
-        <Icon name="folder" size={13} />
-        <span>Browse…</span>
-      </button>
-      <button type="button" class="btn btn-sm" onclick={() => void saveDataDir()}>
-        <Icon name="check" size={13} />
-        <span>Save</span>
-      </button>
-    </div>
-
-    <div class="section-head" style="padding-top: var(--space-3); border-top: 1px solid var(--line-subtle);">
-      <div>
-        <h3 style="margin: 0; font-size: var(--text-base); font-weight: 600;">Default rescue destination</h3>
-        <p class="muted">Orphaned target folders always use the base folder.</p>
-      </div>
-      <select
-        class="select"
-        value={settings.rescueMode}
-        aria-label="Default rescue destination mode"
-        onchange={(e) => void changeRescueMode((e.currentTarget as HTMLSelectElement).value as 'base' | 'inProject')}
-      >
-        <option value="base">Base folder (&lt;base&gt;\&lt;project&gt;\&lt;date&gt;\)</option>
-        <option value="inProject">Inside project (&lt;project&gt;\rescue-artifacts)</option>
-      </select>
-    </div>
-
-    {#if settings.rescueMode === 'inProject'}
-      <div class="callout-hint">
-        OpenCargoManager will not edit your <code>.gitignore</code>. Add <code>rescue-artifacts/</code> to <code>.gitignore</code> if you do not want rescued binaries committed.
-      </div>
-    {/if}
-
-    <div class="add-row">
-      <input
-        type="text"
-        class="input mono"
-        placeholder="Custom rescue base folder (blank = <data folder>\Rescued)"
-        bind:value={rescueBaseInput}
-        aria-label="Custom rescue base folder"
-        onkeydown={(e) => e.key === 'Enter' && void saveRescueBase()}
-      />
-      <button type="button" class="btn btn-sm" onclick={() => void pickRescueBase()}>
-        <Icon name="folder" size={13} />
-        <span>Browse…</span>
-      </button>
-      <button type="button" class="btn btn-sm" onclick={() => void saveRescueBase()}>
-        <Icon name="check" size={13} />
-        <span>Save</span>
-      </button>
-    </div>
-    {#if rescueFolderPath}
-      <div class="muted small mono">Active rescue base: {rescueFolderPath}</div>
-    {/if}
-  </section>
-
-  <section class="card section">
-    <div class="section-head">
-      <div>
-        <h2>System tray</h2>
-        <p class="muted">Keep OpenCargoManager running in the tray when closing the window. Use the tray menu to quit completely.</p>
-      </div>
-      <div class="toggle-label">
-        <Toggle
-          checked={settings.closeToTray}
-          ariaLabel="Close to system tray"
-          onchange={(next) => onChangeCloseToTray(next)}
-        />
-        <span>Close to tray</span>
-      </div>
-    </div>
-    <div>
-      <button type="button" class="btn btn-sm" onclick={onQuitApp}>
-        <Icon name="power" size={14} />
-        <span>Quit OpenCargoManager</span>
-      </button>
-    </div>
-  </section>
-
-  <section class="card section">
-    <div class="section-head">
-      <div>
         <h2>Reduce debug size (all projects)</h2>
         <p class="muted">
           Applies <code>profile.dev</code> debug presets to <code>CARGO_HOME/config.toml</code> with exact diff preview and restore. Settings in <code>config.toml</code> override <code>Cargo.toml</code>.
@@ -670,44 +780,50 @@
       {/if}
     </div>
   </section>
+  {/if}
 
-  <section class="card section">
-    <h2>Detected environments</h2>
-    <div class="env-grid">
-      <div>
-        <div class="muted small">CARGO_HOME</div>
-        <div class="mono">{settings.cargoHome}</div>
-      </div>
-      <div>
-        <div class="muted small">RUSTUP_HOME</div>
-        <div class="mono">{settings.rustupHome}</div>
-      </div>
-    </div>
-  </section>
-
+  {#if activeTab === 'about'}
   <section class="card section">
     <div class="section-head">
       <div>
         <h2>Updates</h2>
         <p class="muted">
-          Checks the latest GitHub Release for OpenCargoManager. Never downloads or installs automatically.
+          Checks the latest GitHub Release manually. Downloads verify SHA-256 against <code>SHA256SUMS.txt</code> before running the installer.
         </p>
       </div>
       <div class="btn-group">
         <span class="tt-wrap" data-tooltip={updateChecking ? 'Checking GitHub Releases…' : undefined}>
-          <button type="button" class="btn btn-sm" disabled={updateChecking} onclick={() => void runUpdateCheck()}>
+          <button
+            type="button"
+            class="btn btn-sm"
+            disabled={updateChecking || updateInstalling}
+            onclick={() => void runUpdateCheck()}
+          >
             <Icon name="refreshAll" size={13} />
             <span>{updateChecking ? 'Checking…' : 'Check for updates'}</span>
           </button>
         </span>
-        {#if updateResult?.updateAvailable}
+        {#if updateResult?.status === 'updateAvailable' && updateResult.installerUrl && updateResult.sumsUrl}
+          <span class="tt-wrap" data-tooltip={updateInstalling ? 'Downloading & verifying SHA-256…' : 'Download, verify SHA-256, and launch installer'}>
+            <button
+              type="button"
+              class="btn btn-primary btn-sm"
+              disabled={updateInstalling}
+              onclick={() => void installUpdate()}
+            >
+              <Icon name="check" size={13} />
+              <span>{updateInstalling ? 'Installing…' : `Install v${updateResult.latestVersion}`}</span>
+            </button>
+          </span>
+        {/if}
+        {#if updateResult?.status === 'updateAvailable'}
           <button
             type="button"
-            class="btn btn-primary btn-sm"
+            class="btn btn-sm"
             onclick={() => void openUrl(updateResult!.releaseUrl)}
           >
             <Icon name="globe" size={13} />
-            <span>Download v{updateResult.latestVersion}</span>
+            <span>Release page</span>
           </button>
         {/if}
       </div>
@@ -725,9 +841,15 @@
         <div class="grouped-vals">
           {#if updateError}
             <span class="update-err">{updateError}</span>
+          {:else if updateNotice}
+            <span class="tag tag-tauri">{updateNotice}</span>
           {:else if updateResult}
-            {#if updateResult.updateAvailable}
+            {#if updateResult.status === 'updateAvailable'}
               <span class="tag tag-orphan">Update available: v{updateResult.latestVersion}</span>
+            {:else if updateResult.status === 'developmentVersion'}
+              <span class="tag tag-ws">Development version (latest release: v{updateResult.latestVersion})</span>
+            {:else if updateResult.status === 'noRelease'}
+              <span class="tag tag-ws">No published release yet (running v{updateResult.currentVersion})</span>
             {:else}
               <span class="tag tag-tauri">Up to date (v{updateResult.latestVersion})</span>
             {/if}
@@ -800,6 +922,7 @@
       </div>
     </div>
   </section>
+  {/if}
     </div>
   </div>
 </div>
@@ -989,5 +1112,71 @@
   .update-err {
     color: var(--danger);
     font-size: var(--text-xs);
+  }
+
+  .settings-header-fixed {
+    padding-bottom: 0;
+  }
+
+  .settings-header-stack {
+    gap: var(--space-3);
+  }
+
+  .tabs-bar {
+    display: flex;
+    align-items: center;
+    gap: var(--space-1);
+    padding: 0 var(--space-1);
+    overflow-x: auto;
+  }
+
+  .tab-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: var(--control-h-sm);
+    padding: 0 var(--space-3);
+    border: 0;
+    border-bottom: 2px solid transparent;
+    background: transparent;
+    color: var(--muted);
+    font-size: var(--text-base);
+    font-weight: 500;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+
+  .tab-btn:hover {
+    color: var(--text);
+  }
+
+  .tab-btn.active {
+    color: var(--accent);
+    border-bottom-color: var(--accent);
+    font-weight: 600;
+  }
+
+  .tab-count {
+    font-size: var(--text-xs);
+    font-weight: 600;
+    color: var(--muted);
+    background: var(--surface-alt);
+    border: 1px solid var(--line-subtle);
+    padding: 0 6px;
+    border-radius: var(--radius-pill);
+    min-width: 20px;
+    text-align: center;
+  }
+
+  .tab-btn.active .tab-count {
+    color: var(--accent);
+    background: var(--accent-soft);
+    border-color: color-mix(in srgb, var(--accent) 22%, transparent);
+  }
+
+  .tab-count-warn {
+    color: var(--warn);
+    background: var(--warn-soft);
+    border-color: color-mix(in srgb, var(--warn) 28%, transparent);
   }
 </style>

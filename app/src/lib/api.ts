@@ -91,6 +91,8 @@ export const api = {
     invoke<void>('open_in_editor', { editorId, path }),
   getAppInfo: () => invoke<AppInfo>('get_app_info'),
   checkForUpdates: () => invoke<UpdateCheckResult>('check_for_updates'),
+  downloadAndInstallUpdate: (version: string, installerUrl: string, sumsUrl: string) =>
+    invoke<string>('download_and_install_update', { version, installerUrl, sumsUrl }),
   openExternalUrl: (url: string) => invoke<void>('open_external_url', { url }),
   evaluateRules: () => invoke<RuleReport>('evaluate_rules'),
   runAutoClean: (dryRun: boolean) => invoke<AutoCleanRunResult>('run_auto_clean', { dryRun }),

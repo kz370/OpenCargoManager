@@ -131,8 +131,8 @@ jobs:
         shell: pwsh
         run: |
           $files = @(
-            Get-Item "$env:DIST\OpenCargoManager-$env:VERSION-setup.exe",
-            Get-Item "$env:DIST\OpenCargoManager-$env:VERSION-portable-win-x64.zip"
+            (Get-Item "$env:DIST\OpenCargoManager-$env:VERSION-setup.exe"),
+            (Get-Item "$env:DIST\OpenCargoManager-$env:VERSION-portable-win-x64.zip")
           ) | Sort-Object Name
           $lines = foreach ($f in $files) {
             $h = (Get-FileHash -Algorithm SHA256 $f.FullName).Hash.ToLower()

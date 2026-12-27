@@ -127,11 +127,16 @@ export interface AppInfo {
   releasesUrl: string;
 }
 
+export type UpdateStatus = 'upToDate' | 'updateAvailable' | 'developmentVersion' | 'noRelease';
+
 export interface UpdateCheckResult {
+  status: UpdateStatus;
   currentVersion: string;
   latestVersion: string;
   updateAvailable: boolean;
   releaseUrl: string;
+  installerUrl: string | null;
+  sumsUrl: string | null;
   publishedAt: string | null;
 }
 

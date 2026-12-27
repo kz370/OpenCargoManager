@@ -24,6 +24,7 @@ ocm-core.workspace = true
 notify = "8"
 serde.workspace = true
 serde_json.workspace = true
+sha2 = "0.11"
 tauri = { version = "2", features = ["tray-icon"] }
 tauri-plugin-dialog = "2"
 tracing.workspace = true

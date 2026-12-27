@@ -793,13 +793,19 @@ struct AppInfo {
     releases_url: &'static str,
 }
 
+const RELEASE_DOWNLOAD_PREFIX: &str =
+    "https://github.com/kz370/OpenCargoManager/releases/download/";
+
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 struct UpdateCheckResult {
+    status: &'static str,
     current_version: String,
     latest_version: String,
     update_available: bool,
     release_url: String,
+    installer_url: Option<String>,
+    sums_url: Option<String>,
     published_at: Option<String>,
 }
 
@@ -811,6 +817,17 @@ fn parse_semver(v: &str) -> Option<(u64, u64, u64)> {
     let minor = parts.next()?.parse::<u64>().ok()?;
     let patch = parts.next()?.parse::<u64>().ok()?;
     Some((major, minor, patch))
+}
+
+fn curl_cmd() -> std::process::Command {
+    let mut cmd = std::process::Command::new("curl");
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+    cmd
 }
 
 #[tauri::command]
@@ -828,21 +845,16 @@ fn get_app_info() -> AppInfo {
 #[tauri::command]
 async fn check_for_updates() -> Result<UpdateCheckResult, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        let mut cmd = std::process::Command::new("curl");
-        #[cfg(windows)]
-        {
-            use std::os::windows::process::CommandExt;
-            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-            cmd.creation_flags(CREATE_NO_WINDOW);
-        }
-        let out = cmd
+        let current = env!("CARGO_PKG_VERSION").to_string();
+        let out = curl_cmd()
             .args([
                 "--silent",
                 "--show-error",
-                "--fail",
                 "--location",
                 "--max-time",
                 "10",
+                "--write-out",
+                "\n%{http_code}",
                 "-H",
                 "Accept: application/vnd.github+json",
                 "-H",
@@ -860,36 +872,199 @@ async fn check_for_updates() -> Result<UpdateCheckResult, String> {
             ));
         }
 
-        let val: serde_json::Value = serde_json::from_slice(&out.stdout)
+        let raw = String::from_utf8_lossy(&out.stdout);
+        let (body, code_str) = raw
+            .rsplit_once('\n')
+            .ok_or_else(|| "Unexpected response from GitHub releases API.".to_string())?;
+        let status_code: u16 = code_str.trim().parse().unwrap_or(0);
+
+        if status_code == 404 {
+            return Ok(UpdateCheckResult {
+                status: "noRelease",
+                current_version: current,
+                latest_version: String::new(),
+                update_available: false,
+                release_url: RELEASES_URL.to_string(),
+                installer_url: None,
+                sums_url: None,
+                published_at: None,
+            });
+        }
+
+        if status_code >= 400 {
+            return Err(format!(
+                "GitHub releases API returned HTTP {status_code}. Please try again later."
+            ));
+        }
+
+        let val: serde_json::Value = serde_json::from_str(body)
             .map_err(|e| format!("Invalid response from GitHub releases API: {e}"))?;
         let tag = val
             .get("tag_name")
             .and_then(|v| v.as_str())
             .ok_or_else(|| "GitHub release response is missing tag_name.".to_string())?;
         let latest = tag.trim().trim_start_matches('v').to_string();
-        let current = env!("CARGO_PKG_VERSION").to_string();
-        let update_available = match (parse_semver(&current), parse_semver(&latest)) {
-            (Some(c), Some(l)) => l > c,
-            _ => latest != current,
+
+        let status = match (parse_semver(&current), parse_semver(&latest)) {
+            (Some(c), Some(l)) if l > c => "updateAvailable",
+            (Some(c), Some(l)) if c > l => "developmentVersion",
+            (Some(_), Some(_)) => "upToDate",
+            _ if latest != current => "updateAvailable",
+            _ => "upToDate",
         };
+        let update_available = status == "updateAvailable";
+
         let release_url = val
             .get("html_url")
             .and_then(|v| v.as_str())
             .filter(|u| u.starts_with("https://github.com/kz370/OpenCargoManager/"))
             .unwrap_or(RELEASES_URL)
             .to_string();
+
+        let expected_setup = format!("OpenCargoManager-{latest}-setup.exe");
+        let mut installer_url = None;
+        let mut sums_url = None;
+        if let Some(assets) = val.get("assets").and_then(|a| a.as_array()) {
+            for asset in assets {
+                let name = asset.get("name").and_then(|n| n.as_str()).unwrap_or("");
+                let dl = asset
+                    .get("browser_download_url")
+                    .and_then(|u| u.as_str())
+                    .filter(|u| u.starts_with(RELEASE_DOWNLOAD_PREFIX));
+                if let Some(url) = dl {
+                    if name == expected_setup {
+                        installer_url = Some(url.to_string());
+                    } else if name == "SHA256SUMS.txt" {
+                        sums_url = Some(url.to_string());
+                    }
+                }
+            }
+        }
+
         let published_at = val
             .get("published_at")
             .and_then(|v| v.as_str())
             .map(ToOwned::to_owned);
 
         Ok(UpdateCheckResult {
+            status,
             current_version: current,
             latest_version: latest,
             update_available,
             release_url,
+            installer_url,
+            sums_url,
             published_at,
         })
+    })
+    .await
+    .map_err(map_err)?
+}
+
+#[tauri::command]
+async fn download_and_install_update(
+    version: String,
+    installer_url: String,
+    sums_url: String,
+) -> Result<String, String> {
+    if parse_semver(&version).is_none() {
+        return Err("Invalid update version string.".into());
+    }
+    if !installer_url.starts_with(RELEASE_DOWNLOAD_PREFIX)
+        || !sums_url.starts_with(RELEASE_DOWNLOAD_PREFIX)
+    {
+        return Err("Blocked downloading update from an untrusted URL.".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        use sha2::{Digest, Sha256};
+
+        let ver = version.trim().trim_start_matches('v');
+        let installer_name = format!("OpenCargoManager-{ver}-setup.exe");
+        let temp_dir = std::env::temp_dir().join(format!("ocm-update-{ver}"));
+        std::fs::create_dir_all(&temp_dir).map_err(map_err)?;
+        let sums_path = temp_dir.join("SHA256SUMS.txt");
+        let installer_path = temp_dir.join(&installer_name);
+
+        let sums_out = curl_cmd()
+            .args([
+                "--silent",
+                "--show-error",
+                "--fail",
+                "--location",
+                "--max-time",
+                "30",
+                "-o",
+                &sums_path.to_string_lossy(),
+                &sums_url,
+            ])
+            .output()
+            .map_err(|e| format!("Failed to download SHA256SUMS.txt: {e}"))?;
+        if !sums_out.status.success() {
+            return Err("Could not download SHA256SUMS.txt to verify the update.".into());
+        }
+
+        let sums_text = std::fs::read_to_string(&sums_path).map_err(map_err)?;
+        let expected_hash = sums_text
+            .lines()
+            .find_map(|line| {
+                let mut parts = line.split_whitespace();
+                let hash = parts.next()?;
+                let name = parts.next()?.trim_start_matches('*');
+                if name.eq_ignore_ascii_case(&installer_name) {
+                    Some(hash.to_lowercase())
+                } else {
+                    None
+                }
+            })
+            .ok_or_else(|| {
+                format!("SHA256SUMS.txt does not contain a checksum for {installer_name}.")
+            })?;
+
+        let dl_out = curl_cmd()
+            .args([
+                "--silent",
+                "--show-error",
+                "--fail",
+                "--location",
+                "--max-time",
+                "300",
+                "-o",
+                &installer_path.to_string_lossy(),
+                &installer_url,
+            ])
+            .output()
+            .map_err(|e| format!("Failed to download installer: {e}"))?;
+        if !dl_out.status.success() {
+            let _ = std::fs::remove_file(&installer_path);
+            return Err("Could not download the update installer.".into());
+        }
+
+        // Verify SHA-256 strictly before launching any downloaded executable.
+        let bytes = std::fs::read(&installer_path).map_err(map_err)?;
+        let digest = Sha256::digest(&bytes);
+        let actual_hash: String = digest.iter().map(|b| format!("{b:02x}")).collect();
+        if actual_hash != expected_hash {
+            let _ = std::fs::remove_file(&installer_path);
+            return Err(
+                "Update checksum mismatch! The downloaded file was deleted for safety.".into(),
+            );
+        }
+
+        #[cfg(windows)]
+        {
+            std::process::Command::new(&installer_path)
+                .spawn()
+                .map_err(|e| format!("Could not launch verified installer: {e}"))?;
+        }
+        #[cfg(not(windows))]
+        {
+            return Err(format!(
+                "Verified installer saved to {}",
+                installer_path.display()
+            ));
+        }
+
+        Ok(installer_path.to_string_lossy().to_string())
     })
     .await
     .map_err(map_err)?
@@ -1395,6 +1570,7 @@ pub fn run() {
             open_in_editor,
             get_app_info,
             check_for_updates,
+            download_and_install_update,
             open_external_url,
             refresh_project,
             evaluate_rules,
