@@ -4,8 +4,8 @@ cd /d "%~dp0.."
 
 rem Publish a GitHub release from the files scripts\build-installer.bat put in release\<version>\:
 rem   OpenCargoManager-<version>-setup.exe
-rem   OpenCargoManager-<version>-portable-win-x64.zip  (OpenCargoManager.exe + ocm.exe + *.dll)
-rem   OpenCargoManager-<version>-SHA256SUMS.txt
+rem   OpenCargoManager-<version>-portable-win-x64.zip  (ocm.exe + ocmc.exe + *.dll)
+rem   SHA256SUMS.txt
 rem
 rem Usage: scripts\upload-release.bat [tag] [mode]
 rem Modes: full = binaries + release notes, notes-only = release notes only,
@@ -67,10 +67,10 @@ set "SETUPPATH=%DIST%\%SETUP%"
 set "ZIP=%APPNAME%-%VERSION%-portable-win-x64.zip"
 set "ZIPPATH=%TEMP%\%ZIP%"
 set "STAGE=%TEMP%\ocm-portable"
-set "SUMS=%APPNAME%-%VERSION%-SHA256SUMS.txt"
+set "SUMS=SHA256SUMS.txt"
 set "SUMSPATH=%DIST%\%SUMS%"
-set "MAIN_EXE=%APPNAME%.exe"
-set "CLI_EXE=ocm.exe"
+set "MAIN_EXE=ocm.exe"
+set "CLI_EXE=ocmc.exe"
 
 where gh >nul 2>&1 || (echo GitHub CLI "gh" not found. & exit /b 1)
 where git >nul 2>&1 || (echo git not found. & exit /b 1)
@@ -99,7 +99,7 @@ copy /y "%DIST%\%MAIN_EXE%" "%STAGE%\" >nul || (echo Could not copy %MAIN_EXE%. 
 copy /y "%DIST%\%CLI_EXE%" "%STAGE%\" >nul || (echo Could not copy %CLI_EXE%. & exit /b 1)
 for %%d in ("%DIST%\*.dll") do copy /y "%%~d" "%STAGE%\" >nul || (echo Could not copy %%~nxd. & exit /b 1)
 if exist "%ZIPPATH%" del /f /q "%ZIPPATH%"
-powershell -NoProfile -Command "Compress-Archive -Path (Join-Path $env:STAGE '*') -DestinationPath $env:ZIPPATH -Force" || (echo Zip failed. & exit /b 1)
+powershell -NoProfile -Command "Compress-Archive -Path (Join-Path $env:STAGE '*') -DestinationPath $env:ZIPPATH -CompressionLevel Optimal -Force" || (echo Zip failed. & exit /b 1)
 rmdir /s /q "%STAGE%"
 
 echo Writing %SUMS%...
@@ -112,9 +112,9 @@ gh release view "%TAG%" >nul 2>&1
 if errorlevel 1 (
   echo Release %TAG% not found - creating it...
   if exist "%NOTES%" (
-    gh release create "%TAG%" --title "%TAG%" --notes-file "%NOTES%" || (echo Create failed. & exit /b 1)
+    gh release create "%TAG%" --title "OpenCargoManager %TAG%" --notes-file "%NOTES%" || (echo Create failed. & exit /b 1)
   ) else (
-    gh release create "%TAG%" --title "%TAG%" --generate-notes || (echo Create failed. & exit /b 1)
+    gh release create "%TAG%" --title "OpenCargoManager %TAG%" --generate-notes || (echo Create failed. & exit /b 1)
   )
 ) else (
   echo Release %TAG% exists - updating it.
