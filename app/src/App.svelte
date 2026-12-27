@@ -829,27 +829,29 @@
           {/if}
         </div>
         <div class="topbar-right">
-          <span class="tt-wrap" data-tooltip={scanning ? 'Wait for the current scan to finish before adding a folder.' : 'Add folder to scan'}>
-            <button type="button" class="btn btn-sm" onclick={addRootAndScan} disabled={scanning}>
-              <Icon name="folderPlus" size={14} />
-              <span class="btn-label-hide-xs">Add folder</span>
-            </button>
-          </span>
-          {#if scanning}
-            <button type="button" class="btn btn-sm" onclick={cancelScan}>
-              <Icon name="stop" size={13} />
-              <span>Cancel</span>
-            </button>
-          {:else}
-            <button type="button" class="btn btn-sm" onclick={() => startScan(false)} data-tooltip="Incremental refresh (skips unchanged targets)">
-              <Icon name="scan" size={14} />
-              <span>Scan</span>
-            </button>
-            <button type="button" class="btn btn-ghost btn-sm" onclick={() => startScan(true)} data-tooltip="Re-measure every project from disk">
-              <Icon name="refreshAll" size={14} />
-              <span class="btn-label-hide-sm">Full rescan</span>
-            </button>
-          {/if}
+          <div class="btn-group">
+            <span class="tt-wrap" data-tooltip={scanning ? 'Wait for the current scan to finish before adding a folder.' : 'Add folder to scan'}>
+              <button type="button" class="btn btn-sm" onclick={addRootAndScan} disabled={scanning}>
+                <Icon name="folderPlus" size={14} />
+                <span class="btn-label-hide-xs">Add folder</span>
+              </button>
+            </span>
+            {#if scanning}
+              <button type="button" class="btn btn-sm" onclick={cancelScan}>
+                <Icon name="stop" size={13} />
+                <span>Cancel</span>
+              </button>
+            {:else}
+              <button type="button" class="btn btn-sm" onclick={() => startScan(false)} data-tooltip="Incremental refresh (skips unchanged targets)">
+                <Icon name="scan" size={14} />
+                <span>Scan</span>
+              </button>
+              <button type="button" class="btn btn-ghost btn-sm" onclick={() => startScan(true)} data-tooltip="Re-measure every project from disk">
+                <Icon name="refreshAll" size={14} />
+                <span class="btn-label-hide-sm">Full rescan</span>
+              </button>
+            {/if}
+          </div>
         </div>
       </header>
 
@@ -971,7 +973,7 @@
             <strong>{selectedStats.count} selected</strong>,
             <span class="num">{formatBytes(selectedStats.bytes)}</span>
           </div>
-          <div class="sel-actions">
+          <div class="sel-actions btn-group">
             <button type="button" class="btn btn-ghost btn-sm" onclick={() => (selectedItemIds = new Set())}>
               <Icon name="x" size={14} />
               <span>Clear</span>

@@ -127,32 +127,36 @@
 
     <div class="footer">
       {#if result}
-        <button type="button" class="btn" onclick={openRescuedFolder}>
-          <Icon name="folder" size={14} />
-          <span>Open folder</span>
-        </button>
-        <button type="button" class="btn btn-primary" data-focus-initial onclick={onClose}>
-          <Icon name="check" size={14} />
-          <span>Done</span>
-        </button>
-      {:else}
-        <button type="button" class="btn" data-focus-initial onclick={onClose}>
-          <Icon name="x" size={14} />
-          <span>Cancel</span>
-        </button>
-        <span
-          class="tt-wrap"
-          data-tooltip={busy
-            ? 'Copying files…'
-            : !dest.trim()
-              ? 'Enter a destination folder first.'
-              : undefined}
-        >
-          <button type="button" class="btn btn-primary" disabled={busy || !dest.trim()} onclick={runRescue}>
-            <Icon name="copy" size={14} />
-            <span>{busy ? 'Copying…' : `Copy ${project.artifacts.length} files`}</span>
+        <div class="btn-group">
+          <button type="button" class="btn" onclick={openRescuedFolder}>
+            <Icon name="folder" size={14} />
+            <span>Open folder</span>
           </button>
-        </span>
+          <button type="button" class="btn btn-primary" data-focus-initial onclick={onClose}>
+            <Icon name="check" size={14} />
+            <span>Done</span>
+          </button>
+        </div>
+      {:else}
+        <div class="btn-group">
+          <button type="button" class="btn" data-focus-initial onclick={onClose}>
+            <Icon name="x" size={14} />
+            <span>Cancel</span>
+          </button>
+          <span
+            class="tt-wrap"
+            data-tooltip={busy
+              ? 'Copying files…'
+              : !dest.trim()
+                ? 'Enter a destination folder first.'
+                : undefined}
+          >
+            <button type="button" class="btn btn-primary" disabled={busy || !dest.trim()} onclick={runRescue}>
+              <Icon name="copy" size={14} />
+              <span>{busy ? 'Copying…' : `Copy ${project.artifacts.length} files`}</span>
+            </button>
+          </span>
+        </div>
       {/if}
     </div>
   </div>

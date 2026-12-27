@@ -42,16 +42,10 @@
   let mcpError = $state<string | null>(null);
   let revealToken = $state(false);
 
-  const mcpTools = [
-    'list_projects',
-    'list_cache_items',
-    'get_disk_breakdown',
-    'scan_projects',
-    'evaluate_rules',
-    'preview_clean',
-    'clean_items',
-    'list_toolchains',
-    'list_history',
+  const mcpToolGroups = [
+    { label: 'Inspect', tools: ['list_projects', 'list_cache_items', 'get_disk_breakdown', 'list_toolchains', 'list_history'] },
+    { label: 'Scan & rules', tools: ['scan_projects', 'evaluate_rules'] },
+    { label: 'Cleanup', tools: ['preview_clean', 'clean_items'] },
   ];
 
   const displaySnippet = $derived.by(() => {
@@ -319,35 +313,37 @@
                 value={mcp.token}
                 aria-label="MCP bearer token"
               />
-              <button
-                type="button"
-                class="btn btn-sm btn-icon-only"
-                data-tooltip={revealToken ? 'Hide token' : 'Reveal token'}
-                aria-label={revealToken ? 'Hide token' : 'Reveal token'}
-                onclick={() => (revealToken = !revealToken)}
-              >
-                <Icon name={revealToken ? 'eyeOff' : 'eye'} size={14} />
-              </button>
-              <button
-                type="button"
-                class={['btn', 'btn-sm', 'btn-icon-only', copiedId === 'mcp-tok' && 'btn-copied']}
-                data-tooltip={copiedId === 'mcp-tok' ? 'Copied' : 'Copy bearer token'}
-                aria-label="Copy MCP bearer token"
-                onclick={() => void copyText('mcp-tok', mcp!.token)}
-              >
-                <Icon name={copiedId === 'mcp-tok' ? 'check' : 'copy'} size={14} />
-              </button>
-              <span class="tt-wrap" data-tooltip={mcpBusy ? 'Updating MCP server…' : undefined}>
+              <div class="btn-group">
                 <button
                   type="button"
-                  class="btn btn-sm"
-                  disabled={mcpBusy}
-                  onclick={() => void regenToken()}
+                  class="btn btn-sm btn-icon-only"
+                  data-tooltip={revealToken ? 'Hide token' : 'Reveal token'}
+                  aria-label={revealToken ? 'Hide token' : 'Reveal token'}
+                  onclick={() => (revealToken = !revealToken)}
                 >
-                  <Icon name="refreshAll" size={13} />
-                  <span>Regenerate</span>
+                  <Icon name={revealToken ? 'eyeOff' : 'eye'} size={14} />
                 </button>
-              </span>
+                <button
+                  type="button"
+                  class={['btn', 'btn-sm', 'btn-icon-only', copiedId === 'mcp-tok' && 'btn-copied']}
+                  data-tooltip={copiedId === 'mcp-tok' ? 'Copied' : 'Copy bearer token'}
+                  aria-label="Copy MCP bearer token"
+                  onclick={() => void copyText('mcp-tok', mcp!.token)}
+                >
+                  <Icon name={copiedId === 'mcp-tok' ? 'check' : 'copy'} size={14} />
+                </button>
+                <span class="tt-wrap" data-tooltip={mcpBusy ? 'Updating MCP server…' : undefined}>
+                  <button
+                    type="button"
+                    class="btn btn-sm"
+                    disabled={mcpBusy}
+                    onclick={() => void regenToken()}
+                  >
+                    <Icon name="refreshAll" size={13} />
+                    <span>Regenerate</span>
+                  </button>
+                </span>
+              </div>
             </div>
           </div>
 
@@ -367,11 +363,21 @@
             <pre class="mcp-pre mono"><code>{displaySnippet}</code></pre>
           </div>
 
-          <div class="mcp-tools">
-            <span class="mcp-label muted">Tools:</span>
-            {#each mcpTools as t (t)}
-              <span class="tag tag-mono">{t}</span>
-            {/each}
+          <div class="mcp-field">
+            <span class="mcp-label muted">Available tools</span>
+            <div class="grouped-panel">
+              {#each mcpToolGroups as group (group.label)}
+                <div class="grouped-row">
+                  <span class="grouped-key">{group.label}</span>
+                  <div class="grouped-vals">
+                    {#each group.tools as tool, i (tool)}
+                      {#if i > 0}<span class="grouped-sep" aria-hidden="true">·</span>{/if}
+                      <span class="grouped-val">{tool}</span>
+                    {/each}
+                  </div>
+                </div>
+              {/each}
+            </div>
           </div>
         {/if}
       </div>
@@ -446,10 +452,16 @@
                 <div class="mono muted tiny tc-path">{tc.path}</div>
               {/if}
               {#if tc.targets.length > 0}
-                <div class="targets">
-                  {#each tc.targets as target (target)}
-                    <span class="tag tag-mono">{target}</span>
-                  {/each}
+                <div class="grouped-panel">
+                  <div class="grouped-row">
+                    <span class="grouped-key">Targets</span>
+                    <div class="grouped-vals">
+                      {#each tc.targets as target, i (target)}
+                        {#if i > 0}<span class="grouped-sep" aria-hidden="true">·</span>{/if}
+                        <span class="grouped-val">{target}</span>
+                      {/each}
+                    </div>
+                  </div>
                 </div>
               {/if}
             </div>
@@ -588,12 +600,6 @@
     word-break: break-all;
   }
 
-  .targets {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-  }
-
   /* MCP Server card */
   .mcp-card {
     padding: var(--space-4);
@@ -668,13 +674,6 @@
     font-size: var(--text-xs);
     line-height: 1.5;
     overflow-x: auto;
-  }
-
-  .mcp-tools {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 6px;
   }
 
   .mcp-error {

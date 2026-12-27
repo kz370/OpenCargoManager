@@ -242,7 +242,7 @@
           Sizes are estimates and may differ slightly from real space freed.
         {/if}
       </div>
-      <div class="footer-actions">
+      <div class="footer-actions btn-group">
         {#if summary}
           <button type="button" class="btn btn-primary" data-focus-initial onclick={onClose}>
             <Icon name="check" size={14} />

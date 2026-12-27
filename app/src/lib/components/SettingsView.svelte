@@ -296,7 +296,7 @@
               />
               <span class="mono">{root.path}</span>
             </div>
-            <div class="root-actions">
+            <div class="root-actions btn-group">
               <button
                 type="button"
                 class="btn btn-ghost btn-sm"

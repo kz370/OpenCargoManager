@@ -104,7 +104,7 @@
         </div>
         <h3 class="empty-state-title">No Rust projects in these folders yet</h3>
         <p class="empty-state-text">Add a folder containing your Rust or Tauri projects to see build output sizes.</p>
-        <div class="empty-state-actions">
+        <div class="empty-state-actions btn-group">
           <button type="button" class="btn btn-primary" onclick={onAddFolder}>
             <Icon name="folderPlus" size={15} />
             <span>Add folder</span>
@@ -124,7 +124,7 @@
         <p class="empty-state-text">
           Watching your folders — any new Cargo build output will appear automatically without rescanning everything.
         </p>
-        <div class="empty-state-actions">
+        <div class="empty-state-actions btn-group">
           <button type="button" class="btn" onclick={onAddFolder}>
             <Icon name="folderPlus" size={14} />
             <span>Add folder</span>

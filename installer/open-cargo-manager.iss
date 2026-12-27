@@ -22,14 +22,14 @@ DefaultDirName={autopf}\{#AppName}
 DefaultGroupName={#AppName}
 DisableDirPage=no
 UsePreviousAppDir=yes
-PrivilegesRequired=lowest
-PrivilegesRequiredOverridesAllowed=commandline dialog
+PrivilegesRequired=admin
+PrivilegesRequiredOverridesAllowed=commandline
 AllowNoIcons=yes
 DisableProgramGroupPage=no
 OutputDir={#OutputDir}
 OutputBaseFilename=OpenCargoManager-{#AppVersion}-setup
 UninstallDisplayIcon={app}\ocm.exe
-SetupIconFile=..\app\src-tauri\icons\icon.ico
+SetupIconFile=setup.ico
 Compression=lzma
 SolidCompression=yes
 ArchitecturesInstallIn64BitMode=x64compatible
@@ -49,7 +49,7 @@ Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription:
 [Icons]
 Name: "{autoprograms}\{#AppName}"; Filename: "{app}\ocm.exe"; WorkingDir: "{app}"
 Name: "{autodesktop}\{#AppName}"; Filename: "{app}\ocm.exe"; WorkingDir: "{app}"; Tasks: desktopicon
-Name: "{autoprograms}\{#AppName} CLI"; Filename: "{app}\ocmc.exe"; WorkingDir: "{app}"
+Name: "{autoprograms}\{#AppName} CLI"; Filename: "{app}\ocmc.exe"; IconFilename: "{app}\ocmc.exe"; WorkingDir: "{app}"
 
 [Run]
 Filename: "{app}\ocm.exe"; Description: "Launch {#AppName}"; WorkingDir: "{app}"; Flags: nowait postinstall skipifsilent

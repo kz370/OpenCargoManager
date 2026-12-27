@@ -229,42 +229,44 @@
           <span>Done</span>
         </button>
       {:else}
-        <span class="tt-wrap" data-tooltip={busy ? 'Writing changes to disk…' : undefined}>
-          <button type="button" class="btn" data-focus-initial disabled={busy} onclick={onClose}>
-            <Icon name="x" size={14} />
-            <span>Cancel</span>
-          </button>
-        </span>
-        <span
-          class="tt-wrap"
-          data-tooltip={loading
-            ? 'Loading preview…'
-            : busy
-              ? 'Writing changes to disk…'
-              : !preview
-                ? 'No preview available yet.'
-                : !preview.hasChanges
-                  ? 'Already matches this preset — no changes to apply.'
-                  : undefined}
-        >
-          <button
-            type="button"
-            class="btn btn-primary"
-            disabled={loading || busy || !preview || !preview.hasChanges}
-            onclick={() => void confirmAction()}
+        <div class="btn-group">
+          <span class="tt-wrap" data-tooltip={busy ? 'Writing changes to disk…' : undefined}>
+            <button type="button" class="btn" data-focus-initial disabled={busy} onclick={onClose}>
+              <Icon name="x" size={14} />
+              <span>Cancel</span>
+            </button>
+          </span>
+          <span
+            class="tt-wrap"
+            data-tooltip={loading
+              ? 'Loading preview…'
+              : busy
+                ? 'Writing changes to disk…'
+                : !preview
+                  ? 'No preview available yet.'
+                  : !preview.hasChanges
+                    ? 'Already matches this preset — no changes to apply.'
+                    : undefined}
           >
-            <Icon name="check" size={14} />
-            <span>
-              {#if busy}
-                Writing…
-              {:else if mode === 'restore'}
-                Confirm restore
-              {:else}
-                Apply {preset === 'balanced' ? 'Balanced' : 'Smallest'}
-              {/if}
-            </span>
-          </button>
-        </span>
+            <button
+              type="button"
+              class="btn btn-primary"
+              disabled={loading || busy || !preview || !preview.hasChanges}
+              onclick={() => void confirmAction()}
+            >
+              <Icon name="check" size={14} />
+              <span>
+                {#if busy}
+                  Writing…
+                {:else if mode === 'restore'}
+                  Confirm restore
+                {:else}
+                  Apply {preset === 'balanced' ? 'Balanced' : 'Smallest'}
+                {/if}
+              </span>
+            </button>
+          </span>
+        </div>
       {/if}
     </div>
   </div>
