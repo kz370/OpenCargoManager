@@ -34,6 +34,7 @@ export const api = {
   setCloseToTray: (enabled: boolean) => invoke<void>('set_close_to_tray', { enabled }),
   setAutoWatch: (enabled: boolean) => invoke<void>('set_auto_watch', { enabled }),
   setStartWithWindows: (enabled: boolean) => invoke<void>('set_start_with_windows', { enabled }),
+  setStartMinimized: (enabled: boolean) => invoke<void>('set_start_minimized', { enabled }),
   setAutoCleanConfig: (config: AutoCleanConfig) => invoke<void>('set_auto_clean_config', { config }),
   listProjectSettings: () => invoke<ProjectSettings[]>('list_project_settings'),
   setProjectSettings: (settings: ProjectSettings) =>

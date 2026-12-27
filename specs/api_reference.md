@@ -12,7 +12,8 @@
 | `set_first_run_complete` | `{ complete: boolean }` | `void` | Marks onboarding finished |
 | `set_close_to_tray` | `{ enabled: boolean }` | `void` | Hides window to tray on close instead of exiting |
 | `set_auto_watch` | `{ enabled: boolean }` | `void` | Starts or stops `notify` folder watcher immediately |
-| `set_start_with_windows` | `{ enabled: boolean }` | `void` | Updates `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` on Windows |
+| `set_start_with_windows` | `{ enabled: boolean }` | `void` | Updates `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` on Windows (appends `--minimized` when `startMinimized` is enabled) |
+| `set_start_minimized` | `{ enabled: boolean }` | `void` | Persists `start_minimized` and syncs the Windows startup entry if enabled |
 | `set_auto_clean_config` | `{ config: AutoCleanConfig }` | `void` | Enforces `idle_minutes >= 30` floor |
 | `quit_app` | — | `void` | Exits the process cleanly |
 
@@ -66,12 +67,14 @@
 - `cache:updated` (`void`) — emitted after cache items upsert in place
 - `auto:done` (`AutoCleanRunResult`) — emitted after automatic cleanup runs
 
-## CLI Subcommands (`ocm`, `crates/cli/src/main.rs`)
-- `ocm scan [roots...] [--exclude <glob>] [--full] [--json]`
-- `ocm list [--query <q>] [--json]`
-- `ocm cache [--json]`
-- `ocm toolchains [--json]`
-- `ocm clean <item_ids...> [--yes] [--json]`
-- `ocm auto [--dry-run] [--json]`
-- `ocm rescue <project_id> <dest> [--json]`
-- `ocm history [--json]`
+## CLI Subcommands (`ocmc` / `ocmc.exe`, `crates/cli/src/main.rs`)
+- `ocmc scan [roots...] [--exclude <glob>] [--full] [--json]`
+- `ocmc list [--query <q>] [--json]`
+- `ocmc cache [--json]`
+- `ocmc toolchains [--json]`
+- `ocmc clean <item_ids...> [--yes] [--json]`
+- `ocmc auto [--dry-run] [--json]`
+- `ocmc rescue <project_id> <dest> [--json]`
+- `ocmc history [--json]`
+
+Desktop app binary: `ocm.exe` (`app/src-tauri/Cargo.toml` `[[bin]] name = "ocm"`).

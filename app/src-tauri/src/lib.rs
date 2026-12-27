@@ -181,12 +181,16 @@ fn spawn_auto_clean_scheduler(app: AppHandle, engine: Arc<Engine>) {
 }
 
 #[cfg(windows)]
-fn apply_start_with_windows(enabled: bool) -> Result<(), String> {
+fn apply_start_with_windows(enabled: bool, start_minimized: bool) -> Result<(), String> {
     let key = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
     let name = "OpenCargoManager";
     if enabled {
         let exe = std::env::current_exe().map_err(map_err)?;
-        let val = format!("\"{}\"", exe.display());
+        let val = if start_minimized {
+            format!("\"{}\" --minimized", exe.display())
+        } else {
+            format!("\"{}\"", exe.display())
+        };
         let status = std::process::Command::new("reg")
             .args(["add", key, "/v", name, "/t", "REG_SZ", "/d", &val, "/f"])
             .status()
@@ -203,7 +207,7 @@ fn apply_start_with_windows(enabled: bool) -> Result<(), String> {
 }
 
 #[cfg(not(windows))]
-fn apply_start_with_windows(_enabled: bool) -> Result<(), String> {
+fn apply_start_with_windows(_enabled: bool, _start_minimized: bool) -> Result<(), String> {
     Ok(())
 }
 
@@ -253,11 +257,30 @@ fn set_auto_watch(state: State<'_, AppState>, enabled: bool) -> Result<(), Strin
 
 #[tauri::command]
 fn set_start_with_windows(state: State<'_, AppState>, enabled: bool) -> Result<(), String> {
-    apply_start_with_windows(enabled)?;
+    let start_minimized = state
+        .engine
+        .get_settings()
+        .map(|s| s.start_minimized)
+        .unwrap_or(false);
+    apply_start_with_windows(enabled, start_minimized)?;
     state
         .engine
         .set_start_with_windows(enabled)
         .map_err(map_err)
+}
+
+#[tauri::command]
+fn set_start_minimized(state: State<'_, AppState>, enabled: bool) -> Result<(), String> {
+    state.engine.set_start_minimized(enabled).map_err(map_err)?;
+    let start_with_windows = state
+        .engine
+        .get_settings()
+        .map(|s| s.start_with_windows)
+        .unwrap_or(false);
+    if start_with_windows {
+        apply_start_with_windows(true, enabled)?;
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -794,6 +817,29 @@ pub fn run() {
             }
             let _ = tray_builder.build(app)?;
 
+            let launched_minimized = std::env::args().any(|a| a == "--minimized");
+            let current_settings = app
+                .try_state::<AppState>()
+                .and_then(|s| s.engine.get_settings().ok());
+            let should_start_minimized = launched_minimized
+                || current_settings
+                    .as_ref()
+                    .map(|s| s.start_minimized)
+                    .unwrap_or(false);
+            if should_start_minimized {
+                let hide_to_tray = current_settings
+                    .as_ref()
+                    .map(|s| s.close_to_tray)
+                    .unwrap_or(true);
+                if let Some(win) = app.get_webview_window("main") {
+                    if hide_to_tray {
+                        let _ = win.hide();
+                    } else {
+                        let _ = win.minimize();
+                    }
+                }
+            }
+
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -819,6 +865,7 @@ pub fn run() {
             set_close_to_tray,
             set_auto_watch,
             set_start_with_windows,
+            set_start_minimized,
             set_auto_clean_config,
             list_project_settings,
             set_project_settings,

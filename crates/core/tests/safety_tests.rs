@@ -257,7 +257,7 @@ fn discovery_covers_all_fixture_cases_and_ignores_maven_and_links() {
 
     let cancel = AtomicBool::new(false);
     let (discovered, _warnings) =
-        discover_targets(&[scan_root.clone()], &[], &cancel, |_| {}).unwrap();
+        discover_targets(std::slice::from_ref(&scan_root), &[], &cancel, |_| {}).unwrap();
     let names: Vec<&str> = discovered.iter().map(|d| d.name.as_str()).collect();
 
     assert!(
@@ -495,7 +495,7 @@ fn safe_deletion_preserves_outside_files_and_handles_races() {
         None,
         ItemKind::Profile,
         Safety::SlowRebuild,
-        &[scan_root.clone()],
+        std::slice::from_ref(&scan_root),
         &cargo_home
     )
     .is_err());
@@ -505,7 +505,7 @@ fn safe_deletion_preserves_outside_files_and_handles_races() {
         None,
         ItemKind::Profile,
         Safety::SlowRebuild,
-        &[scan_root.clone()],
+        std::slice::from_ref(&scan_root),
         &cargo_home
     )
     .is_err());

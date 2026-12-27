@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 #[derive(Parser)]
 #[command(
-    name = "ocm",
+    name = "ocmc",
     about = "OpenCargoManager CLI — inspect and safely clean Rust build outputs"
 )]
 struct Cli {

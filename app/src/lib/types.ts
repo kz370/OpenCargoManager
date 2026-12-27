@@ -220,6 +220,7 @@ export interface AppSettings {
   closeToTray: boolean;
   autoWatch: boolean;
   startWithWindows: boolean;
+  startMinimized: boolean;
   autoClean: AutoCleanConfig;
   cargoHome: string;
   rustupHome: string;

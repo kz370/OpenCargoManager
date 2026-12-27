@@ -195,6 +195,10 @@ impl Database {
             .get_setting("start_with_windows")?
             .map(|s| s == "true" || s == "1")
             .unwrap_or(false);
+        let start_minimized = self
+            .get_setting("start_minimized")?
+            .map(|s| s == "true" || s == "1")
+            .unwrap_or(false);
         let auto_clean = self
             .get_setting("auto_clean_config")?
             .and_then(|json| serde_json::from_str::<AutoCleanConfig>(&json).ok())
@@ -206,6 +210,7 @@ impl Database {
             close_to_tray,
             auto_watch,
             start_with_windows,
+            start_minimized,
             auto_clean,
             cargo_home,
             rustup_home,

@@ -121,6 +121,11 @@ impl Engine {
             .set_setting("start_with_windows", if enabled { "true" } else { "false" })
     }
 
+    pub fn set_start_minimized(&self, enabled: bool) -> Result<()> {
+        self.db
+            .set_setting("start_minimized", if enabled { "true" } else { "false" })
+    }
+
     pub fn set_auto_clean_config(&self, config: &AutoCleanConfig) -> Result<()> {
         let mut sanitized = config.clone();
         // Enforce 30-minute idle safety floor.

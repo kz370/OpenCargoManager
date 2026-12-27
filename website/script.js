@@ -11,6 +11,7 @@ function getPreferredTheme() {
 function applyTheme(theme) {
   root.setAttribute('data-theme', theme);
   localStorage.setItem('ocm-site-theme', theme);
+  if (typeof updateShotImage === 'function') updateShotImage();
 }
 
 applyTheme(getPreferredTheme());
@@ -79,6 +80,68 @@ rows.forEach((row) => {
   };
   row.addEventListener('click', toggleRow);
 });
+
+// Screenshots gallery switcher (adapts to light/dark theme)
+const SHOTS = {
+  overview: {
+    light: 'website/assets/img/shot-overview-light.webp',
+    dark: 'website/assets/img/shot-overview-dark.webp',
+    alt: 'OpenCargoManager Overview screen showing disk breakdown strip and biggest/stalest projects',
+    caption: 'Disk breakdown across build outputs, registry cache, git cache, and toolchains — with one-click safe cleanup.',
+  },
+  projects: {
+    light: 'website/assets/img/shot-projects-light.webp',
+    dark: 'website/assets/img/shot-projects-dark.webp',
+    alt: 'OpenCargoManager Projects table with tabs, checkboxes, truncated long paths, and Last built column',
+    caption: 'Full-width project table with All / Not clean / In use / Clean / Hidden / Excluded tabs, multi-select checkboxes, and clean path truncation.',
+  },
+  detail: {
+    light: 'website/assets/img/shot-projects-detail-light.webp',
+    dark: 'website/assets/img/shot-projects-detail-dark.webp',
+    alt: 'OpenCargoManager Projects view with detail panel showing auto-clean rules and item checkboxes',
+    caption: 'Inspect profiles, target triples, auto-clean pins, and rescuable installers side by side when a project is selected.',
+  },
+  preview: {
+    light: 'website/assets/img/shot-preview-light.webp',
+    dark: 'website/assets/img/shot-preview-dark.webp',
+    alt: 'OpenCargoManager Preview removal dialog grouped by project with Rescue files warning button',
+    caption: 'Grouped removal preview with relative paths, project subtotals, deletion progress bar, and inline Rescue files button.',
+  },
+  rules: {
+    light: 'website/assets/img/shot-rules-light.webp',
+    dark: 'website/assets/img/shot-rules-dark.webp',
+    alt: 'OpenCargoManager Auto clean and size limits rules screen with dry-run preview',
+    caption: 'Configure stale-day triggers, free-disk thresholds, and per-project size limits — then dry-run before anything is deleted.',
+  },
+};
+
+let activeShot = 'overview';
+const shotTabs = document.querySelectorAll('.shot-tab');
+const shotImg = document.getElementById('shot-img');
+const shotCaption = document.getElementById('shot-caption');
+
+function updateShotImage() {
+  if (!shotImg || !shotCaption) return;
+  const entry = SHOTS[activeShot] || SHOTS.overview;
+  const theme = root.getAttribute('data-theme') === 'light' ? 'light' : 'dark';
+  shotImg.src = entry[theme];
+  shotImg.alt = entry.alt;
+  shotCaption.textContent = entry.caption;
+}
+
+shotTabs.forEach((tab) => {
+  tab.addEventListener('click', () => {
+    activeShot = tab.getAttribute('data-shot') || 'overview';
+    shotTabs.forEach((t) => {
+      const isActive = t === tab;
+      t.classList.toggle('active', isActive);
+      t.setAttribute('aria-selected', String(isActive));
+    });
+    updateShotImage();
+  });
+});
+
+updateShotImage();
 
 // Copy CLI commands
 const copyBtn = document.getElementById('copy-cli');

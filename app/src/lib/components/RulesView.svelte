@@ -263,7 +263,7 @@
       <div>
         <h3 class="row-heading">Task Scheduler / cron</h3>
         <p class="muted">
-          Run the exact same rule engine headless with <code class="inline-code">ocm auto --dry-run</code> or <code class="inline-code">ocm auto</code>.
+          Run the exact same rule engine headless with <code class="inline-code">ocmc auto --dry-run</code> or <code class="inline-code">ocmc auto</code>.
         </p>
       </div>
     </section>

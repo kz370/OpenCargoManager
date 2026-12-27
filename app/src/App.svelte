@@ -94,6 +94,7 @@
     closeToTray: true,
     autoWatch: true,
     startWithWindows: false,
+    startMinimized: false,
     autoClean: {
       enabled: false,
       staleDays: 30,
@@ -515,6 +516,15 @@
     }
   }
 
+  async function changeStartMinimized(enabled: boolean) {
+    try {
+      await api.setStartMinimized(enabled);
+      settings = { ...settings, startMinimized: enabled };
+    } catch (err) {
+      setBanner({ tone: 'error', text: String(err) });
+    }
+  }
+
   async function saveAutoCleanConfig(config: AutoCleanConfig) {
     await api.setAutoCleanConfig(config);
     settings = { ...settings, autoClean: config };
@@ -885,6 +895,7 @@
             onChangeCloseToTray={changeCloseToTray}
             onChangeAutoWatch={changeAutoWatch}
             onChangeStartWithWindows={changeStartWithWindows}
+            onChangeStartMinimized={changeStartMinimized}
             onQuitApp={quitApp}
           />
         {/if}

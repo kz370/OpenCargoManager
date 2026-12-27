@@ -324,6 +324,8 @@ pub struct AppSettings {
     pub close_to_tray: bool,
     pub auto_watch: bool,
     pub start_with_windows: bool,
+    #[serde(default)]
+    pub start_minimized: bool,
     pub auto_clean: AutoCleanConfig,
     pub cargo_home: PathBuf,
     pub rustup_home: PathBuf,

@@ -29,7 +29,7 @@ RuleSkip             { project_id: u64, project_name: String, path: PathBuf, rea
 RuleWarning          { project_id: Option<u64>, project_name: Option<String>, message: String }
 RuleReport           { candidates: Vec<RuleCandidate>, skipped: Vec<RuleSkip>, warnings: Vec<RuleWarning>, total_bytes: u64, item_ids: Vec<u64>, evaluated_at: u64 }
 AutoCleanRunResult   { dry_run: bool, report: RuleReport, summary: Option<CleanupSummary> }
-AppSettings          { theme: String, delete_mode: DeleteMode, first_run_complete: bool, close_to_tray: bool, auto_watch: bool, start_with_windows: bool, auto_clean: AutoCleanConfig, cargo_home: PathBuf, rustup_home: PathBuf }
+AppSettings          { theme: String, delete_mode: DeleteMode, first_run_complete: bool, close_to_tray: bool, auto_watch: bool, start_with_windows: bool, start_minimized: bool, auto_clean: AutoCleanConfig, cargo_home: PathBuf, rustup_home: PathBuf }
 ProjectFilter        { #[serde(default)] query: Option<String>, safety: Option<Safety>, only_tauri: bool, only_orphan: bool, hide_in_use: bool, sort_by: Option<String>, sort_desc: bool }
 RescueResult         { copied: Vec<PathBuf>, skipped: Vec<String>, total_bytes: u64 }
 ScanProgressEvent    { phase: String, scanned_dirs: u64, found_projects: u64, current_path: String }

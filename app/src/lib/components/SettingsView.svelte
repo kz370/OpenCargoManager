@@ -22,6 +22,7 @@
     onChangeCloseToTray,
     onChangeAutoWatch,
     onChangeStartWithWindows,
+    onChangeStartMinimized,
     onQuitApp,
   }: {
     settings: AppSettings;
@@ -41,6 +42,7 @@
     onChangeCloseToTray: (enabled: boolean) => Promise<void>;
     onChangeAutoWatch: (enabled: boolean) => Promise<void>;
     onChangeStartWithWindows: (enabled: boolean) => Promise<void>;
+    onChangeStartMinimized: (enabled: boolean) => Promise<void>;
     onQuitApp: () => Promise<void>;
   } = $props();
 
@@ -387,6 +389,20 @@
           onchange={(next) => onChangeStartWithWindows(next)}
         />
         <span>{settings.startWithWindows ? 'Enabled' : 'Disabled'}</span>
+      </div>
+    </div>
+    <div class="section-head" style="padding-top: var(--space-3); border-top: 1px solid var(--line-subtle);">
+      <div>
+        <h3 style="margin: 0; font-size: var(--text-base); font-weight: 600;">Start minimized</h3>
+        <p class="muted">Start hidden to the system tray (or minimized if close to tray is off). Passes <code>--minimized</code> when launching with Windows.</p>
+      </div>
+      <div class="toggle-label">
+        <Toggle
+          checked={settings.startMinimized}
+          ariaLabel="Start minimized"
+          onchange={(next) => onChangeStartMinimized(next)}
+        />
+        <span>{settings.startMinimized ? 'Enabled' : 'Disabled'}</span>
       </div>
     </div>
   </section>
