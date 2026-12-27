@@ -1,7 +1,8 @@
 use notify::{Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 use ocm_core::{
-    AppSettings, CleanPlan, CleanupHistoryRecord, CleanupSummary, DeleteMode, DiskUsageBreakdown,
-    Engine, Exclusion, Item, ProjectFilter, ProjectRecord, RescueResult, ScanDoneEvent, ScanRoot,
+    AppSettings, AutoCleanConfig, AutoCleanRunResult, CleanPlan, CleanupHistoryRecord,
+    CleanupSummary, DeleteMode, DiskUsageBreakdown, Engine, Exclusion, Item, ProjectFilter,
+    ProjectRecord, ProjectSettings, RescueResult, RuleReport, ScanDoneEvent, ScanRoot,
     ToolchainInfo,
 };
 use std::collections::HashMap;
@@ -24,7 +25,14 @@ fn is_ignored_watch_path(path: &std::path::Path) -> bool {
         if let Some(s) = comp.as_os_str().to_str() {
             if matches!(
                 s,
-                ".git" | "node_modules" | ".hg" | ".svn" | "deps" | "incremental" | ".fingerprint" | "build"
+                ".git"
+                    | "node_modules"
+                    | ".hg"
+                    | ".svn"
+                    | "deps"
+                    | "incremental"
+                    | ".fingerprint"
+                    | "build"
             ) {
                 return true;
             }
@@ -89,7 +97,13 @@ fn spawn_watch_worker(app: AppHandle, engine: Arc<Engine>, rx: mpsc::Receiver<Pa
         loop {
             match rx.recv_timeout(Duration::from_millis(500)) {
                 Ok(path) => {
-                    pending.insert(path, Instant::now());
+                    // Debounce per owning project root, NOT per changed file path,
+                    // so one build touching many files triggers a single refresh.
+                    if let Some(project_root) =
+                        ocm_core::engine::resolve_project_root_from_event(&path)
+                    {
+                        pending.insert(project_root, Instant::now());
+                    }
                 }
                 Err(mpsc::RecvTimeoutError::Timeout) => {}
                 Err(mpsc::RecvTimeoutError::Disconnected) => break,
@@ -116,8 +130,8 @@ fn spawn_watch_worker(app: AppHandle, engine: Arc<Engine>, rx: mpsc::Receiver<Pa
             }
 
             let mut refreshed_any = false;
-            for p in ready {
-                if let Ok(Some(proj)) = engine.refresh_project_path(&p) {
+            for project_root in ready {
+                if let Ok(Some(proj)) = engine.refresh_project_path(&project_root) {
                     let _ = app.emit("scan:item", proj);
                     refreshed_any = true;
                 }
@@ -129,6 +143,53 @@ fn spawn_watch_worker(app: AppHandle, engine: Arc<Engine>, rx: mpsc::Receiver<Pa
     });
 }
 
+/// Background auto-clean scheduler. Does nothing when `auto_clean.enabled` is false (default).
+fn spawn_auto_clean_scheduler(app: AppHandle, engine: Arc<Engine>) {
+    std::thread::spawn(move || loop {
+        std::thread::sleep(Duration::from_secs(15 * 60));
+        let enabled = engine
+            .get_settings()
+            .map(|s| s.auto_clean.enabled)
+            .unwrap_or(false);
+        if !enabled {
+            continue;
+        }
+        if let Ok(result) = engine.run_auto_clean(false, |_| {}) {
+            if result.summary.is_some() {
+                let _ = app.emit("auto:done", result);
+                let _ = app.emit("watch:updated", ());
+            }
+        }
+    });
+}
+
+#[cfg(windows)]
+fn apply_start_with_windows(enabled: bool) -> Result<(), String> {
+    let key = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
+    let name = "OpenCargoManager";
+    if enabled {
+        let exe = std::env::current_exe().map_err(map_err)?;
+        let val = format!("\"{}\"", exe.display());
+        let status = std::process::Command::new("reg")
+            .args(["add", key, "/v", name, "/t", "REG_SZ", "/d", &val, "/f"])
+            .status()
+            .map_err(map_err)?;
+        if !status.success() {
+            return Err("Failed to register startup entry in Windows registry.".into());
+        }
+    } else {
+        let _ = std::process::Command::new("reg")
+            .args(["delete", key, "/v", name, "/f"])
+            .status();
+    }
+    Ok(())
+}
+
+#[cfg(not(windows))]
+fn apply_start_with_windows(_enabled: bool) -> Result<(), String> {
+    Ok(())
+}
+
 fn map_err<E: std::fmt::Display>(err: E) -> String {
     err.to_string()
 }
@@ -136,6 +197,11 @@ fn map_err<E: std::fmt::Display>(err: E) -> String {
 #[tauri::command]
 fn get_settings(state: State<'_, AppState>) -> Result<AppSettings, String> {
     state.engine.get_settings().map_err(map_err)
+}
+
+#[tauri::command]
+fn get_last_scan_at(state: State<'_, AppState>) -> Result<Option<u64>, String> {
+    state.engine.get_last_scan_at().map_err(map_err)
 }
 
 #[tauri::command]
@@ -150,7 +216,10 @@ fn set_delete_mode(state: State<'_, AppState>, mode: DeleteMode) -> Result<(), S
 
 #[tauri::command]
 fn set_first_run_complete(state: State<'_, AppState>, complete: bool) -> Result<(), String> {
-    state.engine.set_first_run_complete(complete).map_err(map_err)
+    state
+        .engine
+        .set_first_run_complete(complete)
+        .map_err(map_err)
 }
 
 #[tauri::command]
@@ -166,6 +235,61 @@ fn set_auto_watch(state: State<'_, AppState>, enabled: bool) -> Result<(), Strin
 }
 
 #[tauri::command]
+fn set_start_with_windows(state: State<'_, AppState>, enabled: bool) -> Result<(), String> {
+    apply_start_with_windows(enabled)?;
+    state
+        .engine
+        .set_start_with_windows(enabled)
+        .map_err(map_err)
+}
+
+#[tauri::command]
+fn set_auto_clean_config(
+    state: State<'_, AppState>,
+    config: AutoCleanConfig,
+) -> Result<(), String> {
+    state.engine.set_auto_clean_config(&config).map_err(map_err)
+}
+
+#[tauri::command]
+fn list_project_settings(state: State<'_, AppState>) -> Result<Vec<ProjectSettings>, String> {
+    state.engine.list_project_settings().map_err(map_err)
+}
+
+#[tauri::command]
+fn set_project_settings(
+    state: State<'_, AppState>,
+    settings: ProjectSettings,
+) -> Result<ProjectSettings, String> {
+    state
+        .engine
+        .set_project_settings(&settings)
+        .map_err(map_err)
+}
+
+#[tauri::command]
+fn evaluate_rules(state: State<'_, AppState>) -> Result<RuleReport, String> {
+    state.engine.evaluate_rules().map_err(map_err)
+}
+
+#[tauri::command]
+fn run_auto_clean(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    dry_run: bool,
+) -> Result<AutoCleanRunResult, String> {
+    let result = state
+        .engine
+        .run_auto_clean(dry_run, |_| {})
+        .map_err(map_err)?;
+    if !dry_run && result.summary.is_some() {
+        let _ = app.emit("auto:done", &result);
+        let _ = app.emit("watch:updated", ());
+    }
+    Ok(result)
+}
+
+#[tauri::command]
 fn quit_app(app: AppHandle) {
     app.exit(0);
 }
@@ -177,7 +301,10 @@ fn list_scan_roots(state: State<'_, AppState>) -> Result<Vec<ScanRoot>, String> 
 
 #[tauri::command]
 fn add_scan_root(state: State<'_, AppState>, path: String) -> Result<ScanRoot, String> {
-    let root = state.engine.add_scan_root(&PathBuf::from(path)).map_err(map_err)?;
+    let root = state
+        .engine
+        .add_scan_root(&PathBuf::from(path))
+        .map_err(map_err)?;
     sync_watcher(&state);
     Ok(root)
 }
@@ -190,26 +317,32 @@ fn remove_scan_root(state: State<'_, AppState>, id: i64) -> Result<(), String> {
 }
 
 #[tauri::command]
-fn set_scan_root_enabled(
-    state: State<'_, AppState>,
-    id: i64,
-    enabled: bool,
-) -> Result<(), String> {
-    state.engine.set_scan_root_enabled(id, enabled).map_err(map_err)?;
+fn set_scan_root_enabled(state: State<'_, AppState>, id: i64, enabled: bool) -> Result<(), String> {
+    state
+        .engine
+        .set_scan_root_enabled(id, enabled)
+        .map_err(map_err)?;
     sync_watcher(&state);
     Ok(())
 }
 
 #[tauri::command]
-fn scan_root(app: AppHandle, state: State<'_, AppState>, path: String) -> Result<(), String> {
+fn scan_root(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    path: String,
+    full: Option<bool>,
+) -> Result<(), String> {
     let engine = Arc::clone(&state.engine);
     let root = PathBuf::from(path);
+    let full_rescan = full.unwrap_or(false);
 
     std::thread::spawn(move || {
         let app_progress = app.clone();
         let app_item = app.clone();
-        let result = engine.scan_single_root(
+        let result = engine.scan_single_root_with_mode(
             &root,
+            full_rescan,
             move |progress| {
                 let _ = app_progress.emit("scan:progress", progress);
             },
@@ -260,15 +393,18 @@ fn start_scan(
     app: AppHandle,
     state: State<'_, AppState>,
     roots: Option<Vec<String>>,
+    full: Option<bool>,
 ) -> Result<(), String> {
     let engine = Arc::clone(&state.engine);
     let override_roots = roots.map(|r| r.into_iter().map(PathBuf::from).collect());
+    let full_rescan = full.unwrap_or(false);
 
     std::thread::spawn(move || {
         let app_progress = app.clone();
         let app_item = app.clone();
-        let result = engine.run_scan(
+        let result = engine.run_scan_with_mode(
             override_roots,
+            full_rescan,
             move |progress| {
                 let _ = app_progress.emit("scan:progress", progress);
             },
@@ -278,6 +414,9 @@ fn start_scan(
         );
         match result {
             Ok(done) => {
+                if !done.cancelled {
+                    let _ = app.emit("cache:updated", ());
+                }
                 let _ = app.emit("scan:done", done);
             }
             Err(err) => {
@@ -361,6 +500,7 @@ fn run_plan(app: AppHandle, state: State<'_, AppState>, plan_id: u64) -> Result<
                         started_at: 0,
                         freed_bytes: 0,
                         delete_mode: DeleteMode::Permanent,
+                        source: "manual".into(),
                         deleted_count: 0,
                         skipped_count: 0,
                         failed_count: 1,
@@ -419,10 +559,12 @@ pub fn run() {
             };
             sync_watcher(&state);
             app.manage(state);
-            spawn_watch_worker(app.handle().clone(), engine, watch_rx);
+            spawn_watch_worker(app.handle().clone(), Arc::clone(&engine), watch_rx);
+            spawn_auto_clean_scheduler(app.handle().clone(), engine);
 
             // Build system tray icon & menu
-            let show_item = MenuItem::with_id(app, "show", "Open OpenCargoManager", true, None::<&str>)?;
+            let show_item =
+                MenuItem::with_id(app, "show", "Open OpenCargoManager", true, None::<&str>)?;
             let quit_item = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
             let tray_menu = Menu::with_items(app, &[&show_item, &quit_item])?;
 
@@ -482,11 +624,18 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             get_settings,
+            get_last_scan_at,
             set_theme,
             set_delete_mode,
             set_first_run_complete,
             set_close_to_tray,
             set_auto_watch,
+            set_start_with_windows,
+            set_auto_clean_config,
+            list_project_settings,
+            set_project_settings,
+            evaluate_rules,
+            run_auto_clean,
             quit_app,
             list_scan_roots,
             add_scan_root,

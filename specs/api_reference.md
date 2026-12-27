@@ -1,0 +1,71 @@
+# OpenCargoManager — API Reference
+
+## Tauri IPC Commands (`app/src-tauri/src/lib.rs`)
+
+### Settings & Environment
+| Command | Arguments | Returns | Notes |
+|---|---|---|---|
+| `get_settings` | — | `AppSettings` | Theme, delete mode, tray, auto watch, startup, auto-clean config, Cargo/Rustup homes |
+| `get_last_scan_at` | — | `number \| null` | Unix timestamp (seconds) of last completed scan |
+| `set_theme` | `{ theme: string }` | `void` | `"system" \| "light" \| "dark"` |
+| `set_delete_mode` | `{ mode: DeleteMode }` | `void` | `"permanent" \| "recycleBin"` |
+| `set_first_run_complete` | `{ complete: boolean }` | `void` | Marks onboarding finished |
+| `set_close_to_tray` | `{ enabled: boolean }` | `void` | Hides window to tray on close instead of exiting |
+| `set_auto_watch` | `{ enabled: boolean }` | `void` | Starts or stops `notify` folder watcher immediately |
+| `set_start_with_windows` | `{ enabled: boolean }` | `void` | Updates `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` on Windows |
+| `set_auto_clean_config` | `{ config: AutoCleanConfig }` | `void` | Enforces `idle_minutes >= 30` floor |
+| `quit_app` | — | `void` | Exits the process cleanly |
+
+### Scan Roots & Exclusions
+| Command | Arguments | Returns | Notes |
+|---|---|---|---|
+| `list_scan_roots` | — | `ScanRoot[]` | Ordered by path |
+| `add_scan_root` | `{ path: string }` | `ScanRoot` | Syncs live watcher |
+| `remove_scan_root` | `{ id: number }` | `void` | Removes projects under root and syncs watcher |
+| `set_scan_root_enabled` | `{ id: number, enabled: boolean }` | `void` | Syncs watcher |
+| `list_exclusions` | — | `Exclusion[]` | Glob patterns skipped during discovery |
+| `add_exclusion` | `{ pattern: string }` | `Exclusion` | Validated by `globset` on scan |
+| `remove_exclusion` | `{ id: number }` | `void` | Removes pattern |
+
+### Per-Project Rules & Auto Clean
+| Command | Arguments | Returns | Notes |
+|---|---|---|---|
+| `list_project_settings` | — | `ProjectSettings[]` | Keyed by normalized path |
+| `set_project_settings` | `{ settings: ProjectSettings }` | `ProjectSettings` | Persists `neverClean`, `sizeLimitEnabled`, `sizeLimitGb` across rescans |
+| `evaluate_rules` | — | `RuleReport` | Dry-run only; never touches disk |
+| `run_auto_clean` | `{ dryRun: boolean }` | `AutoCleanRunResult` | Routes through `build_plan` / `run_plan_with_source("automatic")` |
+
+### Scanning, Queries & Cleaning
+| Command | Arguments | Returns | Notes |
+|---|---|---|---|
+| `start_scan` | `{ roots?: string[] \| null, full?: boolean }` | `void` | Streams events; `full=false` skips unchanged targets |
+| `scan_root` | `{ path: string, full?: boolean }` | `void` | Scans one folder and upserts in place |
+| `cancel_scan` | — | `void` | Cancels cooperatively without pruning |
+| `list_projects` | `{ filter?: ProjectFilter \| null }` | `ProjectRecord[]` | `#[serde(default)]` on filter |
+| `list_cache_items` | — | `Item[]` | Global `CARGO_HOME` cache & protected entries |
+| `list_toolchains` | — | `ToolchainInfo[]` | Via `rustup` |
+| `get_breakdown` | `{ includeToolchains?: boolean }` | `DiskUsageBreakdown` | Powers disk strip |
+| `build_plan` | `{ itemIds: number[] }` | `CleanPlan` | UI never sends raw paths |
+| `run_plan` | `{ planId: number }` | `void` | Re-checks safety rules before deleting; streams `clean:item` / `clean:done` |
+| `rescue_artifacts` | `{ projectId: number, dest: string }` | `RescueResult` | Copies `.exe`, `.msi`, `.dmg`, `.AppImage` without overwriting |
+| `list_cleanup_history` | — | `CleanupHistoryRecord[]` | Includes `source` (`"manual"` \| `"automatic"`) |
+
+## Tauri Events
+- `scan:progress` (`ScanProgressEvent`)
+- `scan:item` (`ProjectRecord`) — streamed during scans and watcher refreshes
+- `scan:done` (`ScanDoneEvent`)
+- `clean:item` (`CleanEntryResult`)
+- `clean:done` (`CleanupSummary`)
+- `watch:updated` (`void`) — emitted after debounced watcher or scheduler updates
+- `cache:updated` (`void`) — emitted after cache items upsert in place
+- `auto:done` (`AutoCleanRunResult`) — emitted after automatic cleanup runs
+
+## CLI Subcommands (`ocm`, `crates/cli/src/main.rs`)
+- `ocm scan [roots...] [--exclude <glob>] [--full] [--json]`
+- `ocm list [--query <q>] [--json]`
+- `ocm cache [--json]`
+- `ocm toolchains [--json]`
+- `ocm clean <item_ids...> [--yes] [--json]`
+- `ocm auto [--dry-run] [--json]`
+- `ocm rescue <project_id> <dest> [--json]`
+- `ocm history [--json]`

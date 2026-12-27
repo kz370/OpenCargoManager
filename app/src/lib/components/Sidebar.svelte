@@ -18,6 +18,7 @@
     { id: 'overview', label: 'Overview', icon: 'overview' },
     { id: 'projects', label: 'Projects', icon: 'projects' },
     { id: 'cache', label: 'Cache', icon: 'cache' },
+    { id: 'rules', label: 'Rules', icon: 'rules' },
     { id: 'tools', label: 'Tools', icon: 'tools' },
     { id: 'history', label: 'History', icon: 'history' },
     { id: 'settings', label: 'Settings', icon: 'settings' },

@@ -1,0 +1,45 @@
+# OpenCargoManager — Data Models & SQLite Schema
+
+## Enums (camelCase JSON)
+ItemKind        = Incremental | Profile | TargetTriple | RegistryIndex | RegistryCache | RegistrySrc | GitDb | GitCheckout | Toolchain | Protected | Unknown
+Safety          = Safe | SlowRebuild | NeedsInternet | Keep
+DeleteMode      = Permanent | RecycleBin
+CleanEntryStatus = Deleted | Skipped | Failed
+NavTab (UI)     = overview | projects | cache | rules | tools | history | settings
+
+## Core Structs (crates/core/src/model.rs)
+ScanRoot             { id: i64, path: PathBuf, enabled: bool }
+Exclusion            { id: i64, pattern: String }
+ArtifactInfo         { path: PathBuf, name: String, bytes: u64, extension: String, profile: Option<String> }
+ProjectRecord        { id: u64, root_path: PathBuf, name: String, target_path: PathBuf, shared_projects: Vec<PathBuf>, is_tauri: bool, is_workspace: bool, is_orphan: bool, has_target: bool, total_bytes: u64, last_modified: u64, last_seen: u64, in_use: bool, in_use_reason: Option<String>, safety: Safety, items: Vec<Item>, artifacts: Vec<ArtifactInfo> }
+Item                 { id: u64, project_id: Option<u64>, kind: ItemKind, path: PathBuf, bytes: u64, last_modified: u64, safety: Safety, in_use: bool, in_use_reason: Option<String>, note: String, profile: Option<String>, target_triple: Option<String> }
+PlanWarning          { item_id: u64, path: PathBuf, message: String, blocking: bool }
+CleanPlan            { id: u64, item_ids: Vec<u64>, items: Vec<Item>, warnings: Vec<PlanWarning>, total_bytes: u64, deletable_bytes: u64, delete_mode: DeleteMode, created_at: u64 }
+CleanEntryResult     { item_id: u64, path: PathBuf, bytes: u64, status: CleanEntryStatus, message: String }
+CleanupSummary       { cleanup_id: i64, started_at: u64, freed_bytes: u64, delete_mode: DeleteMode, source: String, deleted_count: usize, skipped_count: usize, failed_count: usize, entries: Vec<CleanEntryResult> }
+CleanupHistoryRecord { id: i64, started_at: u64, freed_bytes: u64, delete_mode: DeleteMode, source: String, entries: Vec<CleanupHistoryEntry> }
+CleanupHistoryEntry  { path: PathBuf, bytes: u64, status: String, message: String }
+ToolchainInfo        { name: String, is_default: bool, is_active: bool, bytes: Option<u64>, targets: Vec<String>, path: Option<PathBuf> }
+DiskUsageBreakdown   { total_bytes: u64, build_output_bytes: u64, registry_bytes: u64, git_bytes: u64, toolchain_bytes: u64, safe_bytes: u64 }
+AutoCleanConfig      { enabled: bool (false), stale_days: u64 (30), min_free_gb: u64 (20), include_release: bool (false), idle_minutes: u64 (30), size_limit_enabled: bool (false), size_limit_default_gb: u64 (10) }
+ProjectSettings      { path: String, never_clean: bool, size_limit_enabled: Option<bool>, size_limit_gb: Option<f64> }
+RuleCandidate        { project_id: u64, project_name: String, item_id: u64, path: PathBuf, kind: ItemKind, bytes: u64, reason: String, rule: String }
+RuleSkip             { project_id: u64, project_name: String, path: PathBuf, reason: String }
+RuleWarning          { project_id: Option<u64>, project_name: Option<String>, message: String }
+RuleReport           { candidates: Vec<RuleCandidate>, skipped: Vec<RuleSkip>, warnings: Vec<RuleWarning>, total_bytes: u64, item_ids: Vec<u64>, evaluated_at: u64 }
+AutoCleanRunResult   { dry_run: bool, report: RuleReport, summary: Option<CleanupSummary> }
+AppSettings          { theme: String, delete_mode: DeleteMode, first_run_complete: bool, close_to_tray: bool, auto_watch: bool, start_with_windows: bool, auto_clean: AutoCleanConfig, cargo_home: PathBuf, rustup_home: PathBuf }
+ProjectFilter        { #[serde(default)] query: Option<String>, safety: Option<Safety>, only_tauri: bool, only_orphan: bool, hide_in_use: bool, sort_by: Option<String>, sort_desc: bool }
+RescueResult         { copied: Vec<PathBuf>, skipped: Vec<String>, total_bytes: u64 }
+ScanProgressEvent    { phase: String, scanned_dirs: u64, found_projects: u64, current_path: String }
+ScanDoneEvent        { projects: usize, cache_items: usize, total_bytes: u64, cancelled: bool, duration_ms: u64, warnings: Vec<String> }
+
+## SQLite Tables (crates/core/src/db.rs)
+scan_roots(id PK, path UNIQUE, enabled)
+exclusions(id PK, pattern UNIQUE)
+projects(id PK, root_path, name, target_path UNIQUE, shared_projects_json, is_tauri, is_workspace, is_orphan, has_target, total_bytes, last_modified, last_seen, in_use, in_use_reason, safety, artifacts_json, marker_sig)
+items(id PK, project_id FK->projects ON DELETE CASCADE, kind, path UNIQUE, bytes, modified, safety, in_use, in_use_reason, note, profile, target_triple)
+project_settings(path PK, never_clean, size_limit_enabled, size_limit_gb)
+cleanups(id PK, started_at, freed_bytes, delete_mode, source)
+cleanup_entries(id PK, cleanup_id FK->cleanups ON DELETE CASCADE, path, bytes, status, message)
+settings(key PK, value)

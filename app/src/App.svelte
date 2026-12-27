@@ -3,6 +3,7 @@
   import type { UnlistenFn } from '@tauri-apps/api/event';
   import type {
     AppSettings,
+    AutoCleanConfig,
     CleanEntryResult,
     CleanPlan,
     CleanupHistoryRecord,
@@ -13,17 +14,19 @@
     Item,
     NavTab,
     ProjectRecord,
+    ProjectSettings,
     ScanProgressEvent,
     ScanRoot,
     ToolchainInfo,
   } from './lib/types';
   import { api } from './lib/api';
-  import { formatBytes } from './lib/format';
+  import { formatBytes, formatRelativeTime } from './lib/format';
   import Sidebar from './lib/components/Sidebar.svelte';
   import OverviewView from './lib/components/OverviewView.svelte';
   import ProjectsView from './lib/components/ProjectsView.svelte';
   import DetailPanel from './lib/components/DetailPanel.svelte';
   import CacheView from './lib/components/CacheView.svelte';
+  import RulesView from './lib/components/RulesView.svelte';
   import ToolsView from './lib/components/ToolsView.svelte';
   import HistoryView from './lib/components/HistoryView.svelte';
   import SettingsView from './lib/components/SettingsView.svelte';
@@ -47,9 +50,21 @@
     firstRunComplete: false,
     closeToTray: true,
     autoWatch: true,
+    startWithWindows: false,
+    autoClean: {
+      enabled: false,
+      staleDays: 30,
+      minFreeGb: 20,
+      includeRelease: false,
+      idleMinutes: 30,
+      sizeLimitEnabled: false,
+      sizeLimitDefaultGb: 10,
+    },
     cargoHome: '',
     rustupHome: '',
   });
+  let lastScanAt = $state<number | null>(null);
+  let projectSettingsList = $state<ProjectSettings[]>([]);
   let roots = $state<ScanRoot[]>([]);
   let exclusions = $state<Exclusion[]>([]);
   let projects = $state<ProjectRecord[]>([]);
@@ -82,6 +97,19 @@
   const activeProject = $derived(
     projects.find((p) => p.id === activeProjectId) ?? null
   );
+
+  function normKey(path: string): string {
+    return path.replace(/\//g, '\\').replace(/\\+$/, '').toLowerCase();
+  }
+
+  const activeProjectSettings = $derived.by(() => {
+    if (!activeProject) return null;
+    const kr = normKey(activeProject.rootPath);
+    const kt = normKey(activeProject.targetPath);
+    return (
+      projectSettingsList.find((s) => normKey(s.path) === kr || normKey(s.path) === kt) ?? null
+    );
+  });
 
   const allItemsById = $derived.by(() => {
     const map = new Map<number, Item>();
@@ -127,7 +155,7 @@
   }
 
   async function refreshData() {
-    const [p, c, h, b] = await Promise.all([
+    const [p, c, h, b, ps, ls] = await Promise.all([
       api.listProjects({
         sortBy: 'size',
         sortDesc: true,
@@ -138,10 +166,15 @@
       api.listCacheItems(),
       api.listCleanupHistory(),
       api.getBreakdown(false),
+      api.listProjectSettings(),
+      api.getLastScanAt(),
     ]);
+    // Update projects and cache in place preserving stable selection IDs and open panel.
     projects = p;
     cacheItems = c;
     history = h;
+    projectSettingsList = ps;
+    lastScanAt = ls;
     const tcBytes = toolchains.reduce((sum, t) => sum + (t.bytes ?? 0), 0);
     breakdown = {
       ...b,
@@ -198,10 +231,14 @@
           scanProgress = ev;
         }),
         api.onScanItem((proj) => {
-          // Stream live rows while scanning
-          const idx = projects.findIndex((p) => p.targetPath === proj.targetPath);
+          // Update rows in place by stable ID or targetPath without clearing the list.
+          const idx = projects.findIndex(
+            (p) => (proj.id > 0 && p.id === proj.id) || p.targetPath.toLowerCase() === proj.targetPath.toLowerCase()
+          );
           if (idx >= 0) {
-            projects[idx] = proj;
+            const copy = [...projects];
+            copy[idx] = proj;
+            projects = copy;
           } else {
             projects = [...projects, proj];
           }
@@ -209,10 +246,19 @@
         api.onScanDone(async (ev) => {
           scanning = false;
           scanProgress = null;
-          selectedItemIds = new Set();
+          // Preserve selectedItemIds, sort, filter, scroll position, and open detail panel!
           await refreshData();
+          // Drop only IDs that genuinely no longer exist after a completed scan.
+          if (!ev.cancelled) {
+            const validIds = new Set<number>();
+            for (const p of projects) for (const it of p.items) validIds.add(it.id);
+            for (const it of cacheItems) validIds.add(it.id);
+            const nextSel = new Set<number>();
+            for (const id of selectedItemIds) if (validIds.has(id)) nextSel.add(id);
+            selectedItemIds = nextSel;
+          }
           if (ev.cancelled) {
-            banner = { tone: 'info', text: 'Scan cancelled.' };
+            banner = { tone: 'info', text: 'Scan cancelled — existing rows kept.' };
           } else if (ev.warnings.length > 0) {
             banner = { tone: 'info', text: ev.warnings[0] };
           } else {
@@ -230,6 +276,18 @@
         }),
         api.onWatchUpdated(async () => {
           await refreshData();
+        }),
+        api.onCacheUpdated(async () => {
+          cacheItems = await api.listCacheItems();
+        }),
+        api.onAutoDone(async (res) => {
+          await refreshData();
+          if (res.summary) {
+            banner = {
+              tone: 'info',
+              text: `Auto clean ran: ${res.summary.deletedCount} item(s), ${formatBytes(res.summary.freedBytes)} freed.`,
+            };
+          }
         }),
       ]);
 
@@ -257,20 +315,19 @@
     for (const u of unlisteners) u();
   });
 
-  async function startScan() {
+  async function startScan(full = false) {
     if (scanning) return;
     banner = null;
     scanning = true;
-    projects = [];
-    selectedItemIds = new Set();
+    // Keep existing projects, selection, sort, filter, scroll, and open detail panel!
     scanProgress = {
-      phase: 'starting',
+      phase: full ? 'full rescan' : 'refreshing',
       scannedDirs: 0,
-      foundProjects: 0,
+      foundProjects: projects.length,
       currentPath: '',
     };
     try {
-      await api.startScan();
+      await api.startScan(undefined, full);
     } catch (err) {
       scanning = false;
       scanProgress = null;
@@ -363,6 +420,39 @@
   async function changeAutoWatch(enabled: boolean) {
     await api.setAutoWatch(enabled);
     settings = { ...settings, autoWatch: enabled };
+  }
+
+  async function changeStartWithWindows(enabled: boolean) {
+    try {
+      await api.setStartWithWindows(enabled);
+      settings = { ...settings, startWithWindows: enabled };
+    } catch (err) {
+      banner = { tone: 'error', text: String(err) };
+    }
+  }
+
+  async function saveAutoCleanConfig(config: AutoCleanConfig) {
+    await api.setAutoCleanConfig(config);
+    settings = { ...settings, autoClean: config };
+  }
+
+  async function saveProjectSettings(next: ProjectSettings) {
+    const saved = await api.setProjectSettings(next);
+    const key = normKey(saved.path);
+    const idx = projectSettingsList.findIndex((s) => normKey(s.path) === key);
+    if (idx >= 0) {
+      const copy = [...projectSettingsList];
+      copy[idx] = saved;
+      projectSettingsList = copy;
+    } else {
+      projectSettingsList = [...projectSettingsList, saved];
+    }
+  }
+
+  function previewSpecificItems(ids: number[]) {
+    if (ids.length === 0) return;
+    selectedItemIds = new Set(ids);
+    void openPreview();
   }
 
   async function quitApp() {
@@ -491,6 +581,9 @@
           {:else}
             <span class="muted top-total num">
               {formatBytes(breakdown.totalBytes)} used by Rust
+              {#if lastScanAt}
+                <span class="last-scan">· Last scanned {formatRelativeTime(lastScanAt)}</span>
+              {/if}
             </span>
           {/if}
         </div>
@@ -505,9 +598,13 @@
               <span>Cancel</span>
             </button>
           {:else}
-            <button type="button" class="btn btn-sm" onclick={startScan}>
+            <button type="button" class="btn btn-sm" onclick={() => startScan(false)} title="Incremental refresh (skips unchanged targets)">
               <Icon name="scan" size={14} />
-              <span>Scan</span>
+              <span>Refresh</span>
+            </button>
+            <button type="button" class="btn btn-ghost btn-sm" onclick={() => startScan(true)} title="Re-measure every project from disk">
+              <Icon name="refreshAll" size={14} />
+              <span>Full rescan</span>
             </button>
           {/if}
         </div>
@@ -543,9 +640,11 @@
             {#if (!compact && detailOpen) || (compact && detailOpen && activeProject)}
               <DetailPanel
                 project={activeProject}
+                projectSettings={activeProjectSettings}
                 {selectedItemIds}
                 drawer={compact}
                 onToggleItem={toggleItem}
+                onSaveProjectSettings={saveProjectSettings}
                 onRescue={(p) => (rescueProject = p)}
                 onClose={() => (detailOpen = false)}
               />
@@ -557,6 +656,12 @@
             cargoHome={settings.cargoHome}
             {selectedItemIds}
             onToggleItem={toggleItem}
+          />
+        {:else if activeTab === 'rules'}
+          <RulesView
+            config={settings.autoClean}
+            onSaveConfig={saveAutoCleanConfig}
+            onPreviewItemIds={previewSpecificItems}
           />
         {:else if activeTab === 'tools'}
           <ToolsView {toolchains} rustupHome={settings.rustupHome} />
@@ -577,6 +682,7 @@
             onChangeDeleteMode={changeDeleteMode}
             onChangeCloseToTray={changeCloseToTray}
             onChangeAutoWatch={changeAutoWatch}
+            onChangeStartWithWindows={changeStartWithWindows}
             onQuitApp={quitApp}
           />
         {/if}
@@ -695,6 +801,11 @@
   .top-total {
     font-size: 13px;
     font-weight: 500;
+  }
+
+  .last-scan {
+    font-weight: 400;
+    opacity: 0.85;
   }
 
   .scan-status {

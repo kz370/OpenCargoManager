@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { Item, ProjectRecord } from '../types';
+  import type { Item, ProjectRecord, ProjectSettings } from '../types';
   import { formatBytes, formatRelativeTime, kindLabel } from '../format';
   import SafetyBadge from './SafetyBadge.svelte';
   import Icon from './Icon.svelte';
@@ -7,19 +7,65 @@
 
   let {
     project,
+    projectSettings = null,
     selectedItemIds,
     onToggleItem,
+    onSaveProjectSettings,
     onRescue,
     onClose,
     drawer = false,
   }: {
     project: ProjectRecord | null;
+    projectSettings?: ProjectSettings | null;
     selectedItemIds: Set<number>;
     onToggleItem: (item: Item) => void;
+    onSaveProjectSettings?: (next: ProjectSettings) => Promise<void>;
     onRescue: (project: ProjectRecord) => void;
     onClose: () => void;
     drawer?: boolean;
   } = $props();
+
+  let limitInput = $state('');
+
+  $effect(() => {
+    const gb = projectSettings?.sizeLimitGb;
+    limitInput = gb !== null && gb !== undefined ? String(gb) : '';
+  });
+
+  function updatePin(neverClean: boolean) {
+    if (!project || !onSaveProjectSettings) return;
+    void onSaveProjectSettings({
+      path: project.rootPath,
+      neverClean,
+      sizeLimitEnabled: projectSettings?.sizeLimitEnabled ?? null,
+      sizeLimitGb: projectSettings?.sizeLimitGb ?? null,
+    });
+  }
+
+  function updateLimitOverride(enabled: boolean) {
+    if (!project || !onSaveProjectSettings) return;
+    const parsed = parseFloat(limitInput);
+    const gb = Number.isFinite(parsed) && parsed > 0 ? parsed : 10;
+    limitInput = String(gb);
+    void onSaveProjectSettings({
+      path: project.rootPath,
+      neverClean: projectSettings?.neverClean ?? false,
+      sizeLimitEnabled: enabled,
+      sizeLimitGb: enabled ? gb : projectSettings?.sizeLimitGb ?? null,
+    });
+  }
+
+  function saveLimitValue() {
+    if (!project || !onSaveProjectSettings) return;
+    const parsed = parseFloat(limitInput);
+    if (!Number.isFinite(parsed) || parsed <= 0) return;
+    void onSaveProjectSettings({
+      path: project.rootPath,
+      neverClean: projectSettings?.neverClean ?? false,
+      sizeLimitEnabled: true,
+      sizeLimitGb: parsed,
+    });
+  }
 
   const sortedItems = $derived.by(() => {
     if (!project) return [];
@@ -76,6 +122,52 @@
       <div class="callout callout-danger">
         <strong>Busy:</strong> {project.inUseReason}
       </div>
+    {/if}
+
+    {#if onSaveProjectSettings}
+      <section class="section rules-section">
+        <h3 class="section-title">Auto-clean rules</h3>
+        <div class="rule-line">
+          <div class="rule-line-text">
+            <span class="rule-label">Never clean</span>
+            <span class="muted small">Pinned by path across rescans</span>
+          </div>
+          <Toggle
+            checked={projectSettings?.neverClean ?? false}
+            ariaLabel="Pin {project.name} as never clean"
+            onchange={updatePin}
+          />
+        </div>
+        <div class="rule-line">
+          <div class="rule-line-text">
+            <span class="rule-label">Custom size limit</span>
+            <span class="muted small">Override global default</span>
+          </div>
+          <Toggle
+            checked={projectSettings?.sizeLimitEnabled ?? false}
+            ariaLabel="Enable custom size limit for {project.name}"
+            onchange={updateLimitOverride}
+          />
+        </div>
+        {#if projectSettings?.sizeLimitEnabled}
+          <div class="limit-row">
+            <input
+              type="number"
+              min="0.5"
+              step="0.5"
+              class="input input-sm num limit-input"
+              placeholder="GB"
+              bind:value={limitInput}
+              onkeydown={(e) => e.key === 'Enter' && saveLimitValue()}
+            />
+            <span class="muted small">GB</span>
+            <button type="button" class="btn btn-sm" onclick={saveLimitValue}>
+              <Icon name="check" size={13} />
+              <span>Save</span>
+            </button>
+          </div>
+        {/if}
+      </section>
     {/if}
 
     <section class="section">
@@ -414,5 +506,40 @@
 
   .small {
     font-size: 12px;
+  }
+
+  .rules-section {
+    padding: 10px 12px;
+    border-radius: var(--radius-sm);
+    background: var(--surface-alt);
+    border: 1px solid var(--line-subtle);
+  }
+
+  .rule-line {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+
+  .rule-line-text {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+
+  .rule-label {
+    font-size: 13px;
+    font-weight: 500;
+  }
+
+  .limit-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .limit-input {
+    width: 84px;
   }
 </style>

@@ -96,7 +96,9 @@ impl Safety {
         match self {
             Safety::Safe => "Recreated automatically from local data on the next build.",
             Safety::SlowRebuild => "Removing this forces a full recompile of the project.",
-            Safety::NeedsInternet => "Removing this requires downloading crates or git repos again.",
+            Safety::NeedsInternet => {
+                "Removing this requires downloading crates or git repos again."
+            }
             Safety::Keep => "Protected or unrecognized item. Never deleted by this app.",
         }
     }
@@ -251,6 +253,7 @@ pub struct CleanupSummary {
     pub started_at: u64,
     pub freed_bytes: u64,
     pub delete_mode: DeleteMode,
+    pub source: String,
     pub deleted_count: usize,
     pub skipped_count: usize,
     pub failed_count: usize,
@@ -264,6 +267,7 @@ pub struct CleanupHistoryRecord {
     pub started_at: u64,
     pub freed_bytes: u64,
     pub delete_mode: DeleteMode,
+    pub source: String,
     pub entries: Vec<CleanupHistoryEntry>,
 }
 
@@ -306,8 +310,102 @@ pub struct AppSettings {
     pub first_run_complete: bool,
     pub close_to_tray: bool,
     pub auto_watch: bool,
+    pub start_with_windows: bool,
+    pub auto_clean: AutoCleanConfig,
     pub cargo_home: PathBuf,
     pub rustup_home: PathBuf,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct AutoCleanConfig {
+    /// Master switch for automatic cleaning. Off by default.
+    pub enabled: bool,
+    /// Clean eligible items when a project has not been built for this many days (default 30).
+    pub stale_days: u64,
+    /// Clean eligible items when free disk space on the project's drive falls below this many GB (default 20).
+    pub min_free_gb: u64,
+    /// Whether release profile/triple output may be cleaned automatically. Off by default.
+    pub include_release: bool,
+    /// Minimum idle time in minutes before a project is eligible for automatic cleaning (default 30).
+    pub idle_minutes: u64,
+    /// Global default per-project size limit toggle. Off by default.
+    pub size_limit_enabled: bool,
+    /// Global default per-project size limit in GB (default 10).
+    pub size_limit_default_gb: u64,
+}
+
+impl Default for AutoCleanConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            stale_days: 30,
+            min_free_gb: 20,
+            include_release: false,
+            idle_minutes: 30,
+            size_limit_enabled: false,
+            size_limit_default_gb: 10,
+        }
+    }
+}
+
+/// Per-project settings persisted by normalized project/target path so rescans never lose them.
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ProjectSettings {
+    pub path: String,
+    pub never_clean: bool,
+    pub size_limit_enabled: Option<bool>,
+    pub size_limit_gb: Option<f64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RuleCandidate {
+    pub project_id: u64,
+    pub project_name: String,
+    pub item_id: u64,
+    pub path: PathBuf,
+    pub kind: ItemKind,
+    pub bytes: u64,
+    pub reason: String,
+    pub rule: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RuleSkip {
+    pub project_id: u64,
+    pub project_name: String,
+    pub path: PathBuf,
+    pub reason: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RuleWarning {
+    pub project_id: Option<u64>,
+    pub project_name: Option<String>,
+    pub message: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RuleReport {
+    pub candidates: Vec<RuleCandidate>,
+    pub skipped: Vec<RuleSkip>,
+    pub warnings: Vec<RuleWarning>,
+    pub total_bytes: u64,
+    pub item_ids: Vec<u64>,
+    pub evaluated_at: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AutoCleanRunResult {
+    pub dry_run: bool,
+    pub report: RuleReport,
+    pub summary: Option<CleanupSummary>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

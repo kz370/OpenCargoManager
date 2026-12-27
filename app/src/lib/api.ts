@@ -3,6 +3,8 @@ import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 import { open } from '@tauri-apps/plugin-dialog';
 import type {
   AppSettings,
+  AutoCleanConfig,
+  AutoCleanRunResult,
   CleanEntryResult,
   CleanPlan,
   CleanupHistoryRecord,
@@ -13,7 +15,9 @@ import type {
   Item,
   ProjectFilter,
   ProjectRecord,
+  ProjectSettings,
   RescueResult,
+  RuleReport,
   ScanDoneEvent,
   ScanProgressEvent,
   ScanRoot,
@@ -22,11 +26,19 @@ import type {
 
 export const api = {
   getSettings: () => invoke<AppSettings>('get_settings'),
+  getLastScanAt: () => invoke<number | null>('get_last_scan_at'),
   setTheme: (theme: string) => invoke<void>('set_theme', { theme }),
   setDeleteMode: (mode: DeleteMode) => invoke<void>('set_delete_mode', { mode }),
   setFirstRunComplete: (complete: boolean) => invoke<void>('set_first_run_complete', { complete }),
   setCloseToTray: (enabled: boolean) => invoke<void>('set_close_to_tray', { enabled }),
   setAutoWatch: (enabled: boolean) => invoke<void>('set_auto_watch', { enabled }),
+  setStartWithWindows: (enabled: boolean) => invoke<void>('set_start_with_windows', { enabled }),
+  setAutoCleanConfig: (config: AutoCleanConfig) => invoke<void>('set_auto_clean_config', { config }),
+  listProjectSettings: () => invoke<ProjectSettings[]>('list_project_settings'),
+  setProjectSettings: (settings: ProjectSettings) =>
+    invoke<ProjectSettings>('set_project_settings', { settings }),
+  evaluateRules: () => invoke<RuleReport>('evaluate_rules'),
+  runAutoClean: (dryRun: boolean) => invoke<AutoCleanRunResult>('run_auto_clean', { dryRun }),
   quitApp: () => invoke<void>('quit_app'),
 
   listScanRoots: () => invoke<ScanRoot[]>('list_scan_roots'),
@@ -39,8 +51,9 @@ export const api = {
   addExclusion: (pattern: string) => invoke<Exclusion>('add_exclusion', { pattern }),
   removeExclusion: (id: number) => invoke<void>('remove_exclusion', { id }),
 
-  startScan: (roots?: string[]) => invoke<void>('start_scan', { roots: roots ?? null }),
-  scanRoot: (path: string) => invoke<void>('scan_root', { path }),
+  startScan: (roots?: string[], full = false) =>
+    invoke<void>('start_scan', { roots: roots ?? null, full }),
+  scanRoot: (path: string, full = false) => invoke<void>('scan_root', { path, full }),
   cancelScan: () => invoke<void>('cancel_scan'),
 
   listProjects: (filter?: ProjectFilter) =>
@@ -73,4 +86,8 @@ export const api = {
     listen<CleanupSummary>('clean:done', (ev) => cb(ev.payload)),
   onWatchUpdated: (cb: () => void): Promise<UnlistenFn> =>
     listen<void>('watch:updated', () => cb()),
+  onCacheUpdated: (cb: () => void): Promise<UnlistenFn> =>
+    listen<void>('cache:updated', () => cb()),
+  onAutoDone: (cb: (res: AutoCleanRunResult) => void): Promise<UnlistenFn> =>
+    listen<AutoCleanRunResult>('auto:done', (ev) => cb(ev.payload)),
 };

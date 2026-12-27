@@ -17,7 +17,7 @@ export type DeleteMode = 'permanent' | 'recycleBin';
 
 export type CleanEntryStatus = 'deleted' | 'skipped' | 'failed';
 
-export type NavTab = 'overview' | 'projects' | 'cache' | 'tools' | 'history' | 'settings';
+export type NavTab = 'overview' | 'projects' | 'cache' | 'rules' | 'tools' | 'history' | 'settings';
 
 export interface ScanRoot {
   id: number;
@@ -104,6 +104,7 @@ export interface CleanupSummary {
   startedAt: number;
   freedBytes: number;
   deleteMode: DeleteMode;
+  source: string;
   deletedCount: number;
   skippedCount: number;
   failedCount: number;
@@ -122,6 +123,7 @@ export interface CleanupHistoryRecord {
   startedAt: number;
   freedBytes: number;
   deleteMode: DeleteMode;
+  source: string;
   entries: CleanupHistoryEntry[];
 }
 
@@ -143,12 +145,70 @@ export interface DiskUsageBreakdown {
   safeBytes: number;
 }
 
+export interface AutoCleanConfig {
+  enabled: boolean;
+  staleDays: number;
+  minFreeGb: number;
+  includeRelease: boolean;
+  idleMinutes: number;
+  sizeLimitEnabled: boolean;
+  sizeLimitDefaultGb: number;
+}
+
+export interface ProjectSettings {
+  path: string;
+  neverClean: boolean;
+  sizeLimitEnabled: boolean | null;
+  sizeLimitGb: number | null;
+}
+
+export interface RuleCandidate {
+  projectId: number;
+  projectName: string;
+  itemId: number;
+  path: string;
+  kind: ItemKind;
+  bytes: number;
+  reason: string;
+  rule: string;
+}
+
+export interface RuleSkip {
+  projectId: number;
+  projectName: string;
+  path: string;
+  reason: string;
+}
+
+export interface RuleWarning {
+  projectId: number | null;
+  projectName: string | null;
+  message: string;
+}
+
+export interface RuleReport {
+  candidates: RuleCandidate[];
+  skipped: RuleSkip[];
+  warnings: RuleWarning[];
+  totalBytes: number;
+  itemIds: number[];
+  evaluatedAt: number;
+}
+
+export interface AutoCleanRunResult {
+  dryRun: boolean;
+  report: RuleReport;
+  summary: CleanupSummary | null;
+}
+
 export interface AppSettings {
   theme: string;
   deleteMode: DeleteMode;
   firstRunComplete: boolean;
   closeToTray: boolean;
   autoWatch: boolean;
+  startWithWindows: boolean;
+  autoClean: AutoCleanConfig;
   cargoHome: string;
   rustupHome: string;
 }

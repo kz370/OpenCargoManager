@@ -3,7 +3,10 @@ use ocm_core::{Engine, ProjectFilter};
 use std::path::PathBuf;
 
 #[derive(Parser)]
-#[command(name = "ocm", about = "OpenCargoManager CLI — inspect and safely clean Rust build outputs")]
+#[command(
+    name = "ocm",
+    about = "OpenCargoManager CLI — inspect and safely clean Rust build outputs"
+)]
 struct Cli {
     /// Custom SQLite database path
     #[arg(long)]
@@ -26,6 +29,15 @@ enum Commands {
         /// Glob patterns to exclude
         #[arg(long = "exclude")]
         excludes: Vec<String>,
+        /// Force full re-measurement ignoring cached marker timestamps
+        #[arg(long)]
+        full: bool,
+    },
+    /// Run automatic cleanup rules (for Task Scheduler or cron)
+    Auto {
+        /// Preview what rules would delete without deleting anything
+        #[arg(long)]
+        dry_run: bool,
     },
     /// Show projects from the last scan
     List {
@@ -46,10 +58,7 @@ enum Commands {
         yes: bool,
     },
     /// Rescue installer/executable artifacts from a project into a folder
-    Rescue {
-        project_id: u64,
-        dest: PathBuf,
-    },
+    Rescue { project_id: u64, dest: PathBuf },
     /// Show cleanup history
     History,
 }
@@ -78,7 +87,11 @@ fn main() {
 
 fn run(engine: &Engine, as_json: bool, cmd: Commands) -> ocm_core::Result<()> {
     match cmd {
-        Commands::Scan { roots, excludes } => {
+        Commands::Scan {
+            roots,
+            excludes,
+            full,
+        } => {
             for pat in excludes {
                 engine.add_exclusion(&pat)?;
             }
@@ -91,11 +104,15 @@ fn run(engine: &Engine, as_json: bool, cmd: Commands) -> ocm_core::Result<()> {
                 Some(roots)
             };
 
-            let done = engine.run_scan(
+            let done = engine.run_scan_with_mode(
                 override_roots,
+                full,
                 |p| {
                     if !as_json {
-                        eprint!("\r[{:>11}] {} dirs, {} projects", p.phase, p.scanned_dirs, p.found_projects);
+                        eprint!(
+                            "\r[{:>11}] {} dirs, {} projects",
+                            p.phase, p.scanned_dirs, p.found_projects
+                        );
                     }
                 },
                 |proj| {
@@ -212,10 +229,19 @@ fn run(engine: &Engine, as_json: bool, cmd: Commands) -> ocm_core::Result<()> {
                         plan.delete_mode
                     );
                     for item in &plan.items {
-                        println!("  [{}] {:>10}  {}", item.id, fmt_bytes(item.bytes), item.path.display());
+                        println!(
+                            "  [{}] {:>10}  {}",
+                            item.id,
+                            fmt_bytes(item.bytes),
+                            item.path.display()
+                        );
                     }
                     for w in &plan.warnings {
-                        println!("  {} {}", if w.blocking { "BLOCKED:" } else { "WARN:" }, w.message);
+                        println!(
+                            "  {} {}",
+                            if w.blocking { "BLOCKED:" } else { "WARN:" },
+                            w.message
+                        );
                     }
                     println!("Re-run with --yes to delete.");
                 }
@@ -250,12 +276,63 @@ fn run(engine: &Engine, as_json: bool, cmd: Commands) -> ocm_core::Result<()> {
             if as_json {
                 println!("{}", serde_json::to_string_pretty(&res)?);
             } else {
-                println!("Copied {} file(s) ({})", res.copied.len(), fmt_bytes(res.total_bytes));
+                println!(
+                    "Copied {} file(s) ({})",
+                    res.copied.len(),
+                    fmt_bytes(res.total_bytes)
+                );
                 for p in res.copied {
                     println!("  -> {}", p.display());
                 }
                 for s in res.skipped {
                     eprintln!("  Skipped: {s}");
+                }
+            }
+        }
+        Commands::Auto { dry_run } => {
+            let result = engine.run_auto_clean(dry_run, |entry| {
+                if !as_json {
+                    println!(
+                        "  [{:?}] {:>10}  {} — {}",
+                        entry.status,
+                        fmt_bytes(entry.bytes),
+                        entry.path.display(),
+                        entry.message
+                    );
+                }
+            })?;
+            if as_json {
+                println!("{}", serde_json::to_string_pretty(&result)?);
+            } else {
+                println!(
+                    "Auto clean ({}): {} candidate(s), {} total",
+                    if dry_run { "dry run" } else { "executed" },
+                    result.report.candidates.len(),
+                    fmt_bytes(result.report.total_bytes)
+                );
+                for c in &result.report.candidates {
+                    println!(
+                        "  [{}] {:>10}  {} — {}",
+                        c.rule,
+                        fmt_bytes(c.bytes),
+                        c.path.display(),
+                        c.reason
+                    );
+                }
+                for s in &result.report.skipped {
+                    println!("  [skip] {} — {}", s.project_name, s.reason);
+                }
+                for w in &result.report.warnings {
+                    println!("  [warn] {}", w.message);
+                }
+                if let Some(ref sum) = result.summary {
+                    println!(
+                        "Freed {} ({} deleted, {} skipped, {} failed)",
+                        fmt_bytes(sum.freed_bytes),
+                        sum.deleted_count,
+                        sum.skipped_count,
+                        sum.failed_count
+                    );
                 }
             }
         }
@@ -266,8 +343,9 @@ fn run(engine: &Engine, as_json: bool, cmd: Commands) -> ocm_core::Result<()> {
             } else {
                 for rec in history {
                     println!(
-                        "Cleanup #{} at {} — freed {} ({:?}, {} entries)",
+                        "Cleanup #{} [{}] at {} — freed {} ({:?}, {} entries)",
                         rec.id,
+                        rec.source,
                         rec.started_at,
                         fmt_bytes(rec.freed_bytes),
                         rec.delete_mode,

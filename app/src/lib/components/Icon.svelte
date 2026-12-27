@@ -27,7 +27,10 @@
     | 'cache'
     | 'tools'
     | 'history'
-    | 'sparkle';
+    | 'sparkle'
+    | 'rules'
+    | 'pin'
+    | 'refreshAll';
 
   let { name, size = 14 }: { name: IconName; size?: number } = $props();
 </script>
@@ -122,5 +125,15 @@
   {:else if name === 'history'}
     <circle cx="8" cy="8" r="5.5" />
     <path d="M8 5v3.2l2.2 1.3" />
+  {:else if name === 'rules'}
+    <path d="M2.5 4h11M2.5 8h7M2.5 12h9" />
+    <circle cx="12.5" cy="8" r="1.4" />
+  {:else if name === 'pin'}
+    <path d="M9.5 2.5l4 4-1.5 1.5-1-.3-2.5 2.5.3 1-1.3 1.3-2.5-2.5-2.5 2.5 2.5-2.5-2.5-2.5L3.6 6.5l1 .3 2.5-2.5-.3-1 1.5-1.5z" />
+  {:else if name === 'refreshAll'}
+    <path d="M13.5 7.5A5.5 5.5 0 004 3.7L2.5 5.2" />
+    <path d="M2.5 2.5v2.7h2.7" />
+    <path d="M2.5 8.5a5.5 5.5 0 009.5 3.8l1.5-1.5" />
+    <path d="M13.5 13.5v-2.7h-2.7" />
   {/if}
 </svg>

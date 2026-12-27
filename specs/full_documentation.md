@@ -1,0 +1,54 @@
+# OpenCargoManager — Full Documentation
+
+## 1. Product Purpose & Principles
+Local-only desktop app and CLI showing what Rust build outputs and caches occupy disk space, what is safe to remove, and what removing each item costs.
+- Explain before deleting; nothing deletes without a preview and explicit confirmation (or opt-in auto clean).
+- Uncertain means keep: unknown folders, protected Cargo files, and symlinked/junctioned paths are never selectable.
+- All deletions (manual or automatic) pass through `build_plan` and `run_plan_with_source`; the UI never submits raw paths.
+
+## 2. File Analysis
+
+### Core (`crates/core/src/`)
+- `error.rs` — `CoreError` (`thiserror`) and `Result<T>`.
+- `model.rs` — Shared serde-tagged camelCase types for projects, items, plans, history, rules, settings, and events (`ProjectFilter` carries `#[serde(default)]`).
+- `safety.rs` — Reparse-point/symlink checks (including Windows junctions via `FILE_ATTRIBUTE_REPARSE_POINT`), Cargo evidence checks (`.rustc_info.json`, Cargo `CACHEDIR.TAG`, or `target` + manifest / `.fingerprint`), hard refusal checks (drive root, home dir, scan root, dir with `Cargo.toml`, protected `.cargo` files), `.cargo-lock` checks, `ProcessMonitor` (build processes **and** running executables under `target/`), and `find_running_exe_under`.
+- `sizing.rs` — Non-symlink recursive parallel directory sizing (`rayon`) with cooperative cancellation, target-triple detection, artifact rescue scanning (`.exe`, `.msi`, `.dmg`, `.AppImage`), deduplicated byte calculation, and `target_marker_signature` (lightweight dir-mtime fingerprint for incremental rescans).
+- `discovery.rs` — Walks scan roots skipping noise dirs and links; discovers plain crates, workspaces, Tauri apps (propagating `is_tauri` to workspace roots), custom `target-dir`, shared targets (deduplicated with every owning project), orphaned targets, and clean/unbuilt projects (`has_target = false`, `0 B`). `find_custom_target_dir` follows Cargo precedence: `CARGO_TARGET_DIR` → upward `.cargo/config(.toml)` to root → `$CARGO_HOME/config(.toml)` → `<project>/target`. Ignores Maven `target/`.
+- `cache.rs` — Inspects `CARGO_HOME` (`registry/src`, `registry/cache`, `registry/index`, `git/checkouts`, `git/db`, protected `bin`/`config`/`credentials`/`env`, and unknown folders rated `Keep`).
+- `toolchains.rs` — Read-only `rustup` toolchain and installed target listing with directory sizes.
+- `rules.rs` — Shared pure rule engine (`evaluate_rules`) enforcing never-clean pins, in-use skip, 30-minute minimum idle floor, stale-days trigger (default 30, incremental only), low-free-disk trigger (default 20 GB, incremental only), opt-in release output, per-project size limits (default 10 GB, off until enabled; strict removal order `incremental` → older `targetTriple` → least recently built `profile`, stopping once under limit), protected-release explanations, and fresh-build warnings (`constant recompiling`).
+- `db.rs` — Bundled SQLite (`rusqlite`) with lightweight `ALTER TABLE` migrations (`has_target`, `marker_sig`, `source`), `project_settings` keyed by normalized path, stable-ID upserts for projects, items, and cache items, root-scoped pruning, and `delete_item_record` preserving emptied projects as `0 B` (`has_target = 0`).
+- `cleaner.rs` — Builds validated `CleanPlan` snapshots with canonical paths; executes permanent deletion (`remove_dir_safe`) or Recycle Bin moves (`trash`); `reported_freed_bytes` reports `0` in Recycle Bin mode; logs every item result without stopping the batch; copies rescuable artifacts without clobbering existing files.
+- `engine.rs` — Coordinates DB, incremental/full scans, single-root scans, watcher targeted refreshes (`resolve_project_root_from_event`), rule evaluation, auto-clean execution (`run_auto_clean`), plans, rescue, and history.
+
+### CLI (`crates/cli/src/main.rs`)
+- `ocm`: `scan [--full]`, `list`, `cache`, `toolchains`, `clean [--yes]`, `auto [--dry-run]`, `rescue`, `history`; supports `--json` and custom `--db`.
+
+### Tauri Host (`app/src-tauri/src/`)
+- `main.rs` — Windows subsystem launcher delegating to `open_cargo_manager_lib::run`.
+- `lib.rs` — Manages `AppState`, system tray icon/menu (`Open` / `Quit`), `CloseRequested` hide-to-tray behavior, frameless window permissions, `notify` watcher debounced **per project root** (1.8 s), 15-minute auto-clean scheduler (off by default), Windows startup registry toggle (`HKCU\...\Run`), and IPC commands/events.
+
+### UI (`app/src/`)
+- `main.ts` / `app.css` — Locally bundled **Inter** & **JetBrains Mono**, frosted-glass static chrome (`glass-chrome`), unified control heights (`--control-h: 36px`, `--control-h-sm: 32px`), custom chevron padding on `.select`, light/dark tokens, and `prefers-reduced-motion`.
+- `App.svelte` — Shows saved results immediately with `"Last scanned X ago"`; updates rows in place during `Refresh` / `Full rescan` without wiping selection, sort, filter, scroll, or open detail panel; handles `scan:item`, `cache:updated`, `watch:updated`, and `auto:done`.
+- Components: `TitleBar` (drag + native dblclick maximize), `Sidebar`, `Icon`, `Toggle`, `SafetyBadge` (incl. `Clean`), `DiskStrip`, `FirstRun`, `OverviewView`, `ProjectsView` (incl. `Hide empty` toggle), `DetailPanel` (incl. `Never clean` pin & size-limit override), `CacheView`, `RulesView` (dry-run preview), `ToolsView`, `HistoryView` (`Manual`/`Automatic` & `Moved to bin`), `SettingsView` (per-root Scan, auto-watch, start with Windows, close to tray), `PreviewDialog`, `RescueDialog`.
+
+## 3. Business & Safety Rules
+1. Cargo evidence required for build output classification.
+2. Never follow symlinks or Windows junctions.
+3. Never delete drive roots, home dir, scan roots, `Cargo.toml` dirs, or protected `.cargo` entries.
+4. Re-check evidence and canonical path immediately before deleting.
+5. Skip busy items (`.cargo-lock`, active build processes, running executables inside `target/`).
+6. Deduplicate shared target folders listing every owner.
+7. Log every deletion result; one failure never stops the batch.
+8. Auto clean is off by default, requires ≥ 30 min idle time, cleans incremental only unless release is opted in, and routes through `build_plan`/`run_plan`.
+9. Recycle Bin moves report `0 B` freed until emptied.
+
+## 4. Test Coverage
+- `crates/core/tests/safety_tests.rs` (9 tests): fixtures, Maven ignore, Windows junction escape, Unicode & long paths, protected cache items, race conditions (lock & evidence removal), artifact rescue, cancellation, running exe boundary, watcher event collapsing, Recycle Bin freed-bytes, `CARGO_TARGET_DIR` & global `CARGO_HOME` config.
+- `crates/core/tests/rules_and_rescan_tests.rs` (6 tests): conservative defaults, never-clean pin & 30-min idle floor, low-disk incremental-only, size-limit ordering/stopping/protected-release/fresh-build warning, stable IDs across incremental & full scans, cancelled scan losing nothing, deleted project pruning, auto-clean safety.
+
+## 5. CI, Packaging & Website
+- `.github/workflows/build.yaml` — runs Rust tests/clippy (Windows, Linux, macOS) + frontend check/build **only on `v*` tag pushes**.
+- `.github/workflows/pages.yaml` — manual `workflow_dispatch` GitHub Pages deploy for root `index.html` + `website/`.
+- `installer/open-cargo-manager.iss`, `scripts/build-installer.bat`, `scripts/upload-release.bat` — Inno Setup 6/7 packaging (`OpenCargoManager.exe` + `ocm.exe`) and GitHub release publishing with SHA-256 checksums.

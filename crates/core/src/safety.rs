@@ -66,7 +66,9 @@ pub fn is_path_within(child: &Path, parent: &Path, allow_equal: bool) -> bool {
 
 fn normalize_for_cmp(path: &Path) -> String {
     let cleaned = strip_verbatim_prefix(path);
-    let mut s = cleaned.to_string_lossy().replace('/', std::path::MAIN_SEPARATOR_STR);
+    let mut s = cleaned
+        .to_string_lossy()
+        .replace('/', std::path::MAIN_SEPARATOR_STR);
     while s.len() > 1 && s.ends_with(std::path::MAIN_SEPARATOR) {
         // Keep drive roots like `C:\`
         if cfg!(windows) && s.len() == 3 && s.as_bytes()[1] == b':' {
@@ -237,8 +239,7 @@ pub fn validate_deletion_target(
         return Err("Refusing to delete a symlink or junction.".into());
     }
 
-    let real = canonical_clean(path)
-        .map_err(|e| format!("Failed to resolve real path: {e}"))?;
+    let real = canonical_clean(path).map_err(|e| format!("Failed to resolve real path: {e}"))?;
 
     // Rule 4: compare against previously recorded canonical path
     if let Some(expected) = expected_canonical {
@@ -287,7 +288,9 @@ pub fn validate_deletion_target(
             return Err("Cache item is outside CARGO_HOME.".into());
         }
         if is_protected_cargo_entry(&real, &cargo_real) {
-            return Err("Refusing to delete protected Cargo files (bin, config, credentials).".into());
+            return Err(
+                "Refusing to delete protected Cargo files (bin, config, credentials).".into(),
+            );
         }
     } else {
         // Also ensure a build item cannot point to CARGO_HOME itself or its protected files
@@ -340,6 +343,13 @@ pub fn is_protected_cargo_entry(path: &Path, cargo_home: &Path) -> bool {
 /// repeatedly refreshing the entire OS process table.
 pub struct ProcessMonitor {
     rust_processes: Mutex<Vec<RunningRustProcess>>,
+    running_exes: Mutex<Vec<RunningExe>>,
+}
+
+#[derive(Debug, Clone)]
+pub struct RunningExe {
+    pub name: String,
+    pub exe_norm: String,
 }
 
 #[derive(Debug, Clone)]
@@ -361,7 +371,8 @@ impl ProcessMonitor {
             RefreshKind::nothing().with_processes(
                 ProcessRefreshKind::nothing()
                     .with_cmd(UpdateKind::Always)
-                    .with_cwd(UpdateKind::Always),
+                    .with_cwd(UpdateKind::Always)
+                    .with_exe(UpdateKind::Always),
             ),
         );
         sys.refresh_processes_specifics(
@@ -369,7 +380,8 @@ impl ProcessMonitor {
             true,
             ProcessRefreshKind::nothing()
                 .with_cmd(UpdateKind::Always)
-                .with_cwd(UpdateKind::Always),
+                .with_cwd(UpdateKind::Always)
+                .with_exe(UpdateKind::Always),
         );
 
         let build_names: HashSet<&str> = [
@@ -388,8 +400,15 @@ impl ProcessMonitor {
         .collect();
 
         let mut list = Vec::new();
+        let mut exes = Vec::new();
         for process in sys.processes().values() {
             let name = process.name().to_string_lossy().to_lowercase();
+            if let Some(exe_path) = process.exe() {
+                exes.push(RunningExe {
+                    name: name.clone(),
+                    exe_norm: normalize_for_cmp(exe_path),
+                });
+            }
             if !build_names.contains(name.as_str()) {
                 continue;
             }
@@ -409,30 +428,52 @@ impl ProcessMonitor {
 
         Self {
             rust_processes: Mutex::new(list),
+            running_exes: Mutex::new(exes),
         }
     }
 
     pub fn has_any_build_process(&self) -> Option<String> {
         let guard = self.rust_processes.lock().ok()?;
-        guard.first().map(|p| format!("Active {} process detected", p.name))
+        guard
+            .first()
+            .map(|p| format!("Active {} process detected", p.name))
     }
 
-    pub fn check_path_in_use(&self, project_root: Option<&Path>, target_dir: &Path) -> Option<String> {
+    pub fn check_path_in_use(
+        &self,
+        project_root: Option<&Path>,
+        target_dir: &Path,
+    ) -> Option<String> {
         // 1. Check Cargo's `.cargo-lock` files in target_dir and its profile dirs.
         if let Some(reason) = check_cargo_locks_in_dir(target_dir) {
             return Some(reason);
         }
 
-        // 2. Check running rust/cargo processes matching cwd or target/project path.
-        let guard = self.rust_processes.lock().ok()?;
         let target_norm = normalize_for_cmp(target_dir);
+
+        // 2. Check if ANY running executable resides inside this target directory
+        //    (prevents partial deletion of a target while a built app/binary is running).
+        if let Ok(exes) = self.running_exes.lock() {
+            if let Some(hit) = find_running_exe_under(&exes, &target_norm) {
+                return Some(format!(
+                    "Executable {} is currently running from this target directory",
+                    hit
+                ));
+            }
+        }
+
+        // 3. Check running rust/cargo processes matching cwd or target/project path.
+        let guard = self.rust_processes.lock().ok()?;
         let root_norm = project_root.map(normalize_for_cmp);
         let target_slash = target_norm.replace('\\', "/");
 
         for proc in guard.iter() {
             let args_slash = proc.args_lower.replace('\\', "/");
             if args_slash.contains(&target_slash) {
-                return Some(format!("Process {} references this target directory", proc.name));
+                return Some(format!(
+                    "Process {} references this target directory",
+                    proc.name
+                ));
             }
             if let Some(ref rn) = root_norm {
                 let root_slash = rn.replace('\\', "/");
@@ -441,7 +482,10 @@ impl ProcessMonitor {
                 }
                 if let Some(ref cwd) = proc.cwd_lower {
                     if cwd == rn || cwd.starts_with(&format!("{rn}{}", std::path::MAIN_SEPARATOR)) {
-                        return Some(format!("Process {} is running inside this project", proc.name));
+                        return Some(format!(
+                            "Process {} is running inside this project",
+                            proc.name
+                        ));
                     }
                 }
             }
@@ -449,12 +493,27 @@ impl ProcessMonitor {
                 if cwd == &target_norm
                     || cwd.starts_with(&format!("{target_norm}{}", std::path::MAIN_SEPARATOR))
                 {
-                    return Some(format!("Process {} is running inside this target directory", proc.name));
+                    return Some(format!(
+                        "Process {} is running inside this target directory",
+                        proc.name
+                    ));
                 }
             }
         }
         None
     }
+}
+
+/// Returns the process name if any running executable in `exes` sits inside `target_norm`.
+pub fn find_running_exe_under<'a>(exes: &'a [RunningExe], target_norm: &str) -> Option<&'a str> {
+    let target_prefix = if target_norm.ends_with(std::path::MAIN_SEPARATOR) {
+        target_norm.to_string()
+    } else {
+        format!("{target_norm}{}", std::path::MAIN_SEPARATOR)
+    };
+    exes.iter()
+        .find(|e| e.exe_norm == target_norm || e.exe_norm.starts_with(&target_prefix))
+        .map(|e| e.name.as_str())
 }
 
 /// Checks if a `.cargo-lock` file inside `dir` (or direct subdirs like `debug/.cargo-lock`)

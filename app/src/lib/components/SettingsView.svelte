@@ -18,6 +18,7 @@
     onChangeDeleteMode,
     onChangeCloseToTray,
     onChangeAutoWatch,
+    onChangeStartWithWindows,
     onQuitApp,
   }: {
     settings: AppSettings;
@@ -33,6 +34,7 @@
     onChangeDeleteMode: (mode: DeleteMode) => Promise<void>;
     onChangeCloseToTray: (enabled: boolean) => Promise<void>;
     onChangeAutoWatch: (enabled: boolean) => Promise<void>;
+    onChangeStartWithWindows: (enabled: boolean) => Promise<void>;
     onQuitApp: () => Promise<void>;
   } = $props();
 
@@ -232,6 +234,23 @@
           onchange={(next) => onChangeAutoWatch(next)}
         />
         <span>Watch changes</span>
+      </div>
+    </div>
+  </section>
+
+  <section class="card section">
+    <div class="section-head">
+      <div>
+        <h2>Start with Windows</h2>
+        <p class="muted">Launch OpenCargoManager automatically when you sign in so watching and scheduled rules keep running.</p>
+      </div>
+      <div class="toggle-label">
+        <Toggle
+          checked={settings.startWithWindows}
+          ariaLabel="Start with Windows"
+          onchange={(next) => onChangeStartWithWindows(next)}
+        />
+        <span>{settings.startWithWindows ? 'Enabled' : 'Disabled'}</span>
       </div>
     </div>
   </section>

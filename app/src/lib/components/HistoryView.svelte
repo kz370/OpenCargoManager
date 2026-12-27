@@ -34,12 +34,21 @@
                 <Icon name={expandedId === rec.id ? 'chevronDown' : 'chevronRight'} size={14} />
               </span>
               <span class="rec-date">{formatTimestamp(rec.startedAt)}</span>
+              <span class={['mode-tag', rec.source === 'automatic' && 'auto-tag']}>
+                {rec.source === 'automatic' ? 'Automatic' : 'Manual'}
+              </span>
               <span class="mode-tag">
                 {rec.deleteMode === 'permanent' ? 'Permanent' : 'Recycle Bin'}
               </span>
               <span class="muted small">{rec.entries.length} item(s)</span>
             </div>
-            <span class="num rec-freed">{formatBytes(rec.freedBytes)}</span>
+            <span class="num rec-freed">
+              {#if rec.deleteMode === 'recycleBin' && rec.freedBytes === 0}
+                Moved to bin
+              {:else}
+                {formatBytes(rec.freedBytes)}
+              {/if}
+            </span>
           </button>
 
           {#if expandedId === rec.id}
@@ -151,10 +160,17 @@
   .mode-tag {
     font-size: 11px;
     padding: 1px 6px;
-    border-radius: 4px;
+    border-radius: 999px;
     border: 1px solid var(--line);
     color: var(--muted);
     background: var(--surface-alt);
+  }
+
+  .auto-tag {
+    color: var(--accent);
+    background: var(--accent-soft);
+    border-color: color-mix(in srgb, var(--accent) 26%, transparent);
+    font-weight: 500;
   }
 
   .rec-freed {

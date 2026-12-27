@@ -1,9 +1,13 @@
 use crate::error::Result;
 use crate::model::{
-    AppSettings, ArtifactInfo, CleanEntryResult, CleanupHistoryEntry, CleanupHistoryRecord,
-    DeleteMode, Exclusion, Item, ItemKind, ProjectFilter, ProjectRecord, Safety, ScanRoot,
+    AppSettings, ArtifactInfo, AutoCleanConfig, CleanEntryResult, CleanupHistoryEntry,
+    CleanupHistoryRecord, DeleteMode, Exclusion, Item, ItemKind, ProjectFilter, ProjectRecord,
+    ProjectSettings, Safety, ScanRoot,
 };
+use crate::rules::normalize_project_key;
+use crate::safety::{is_path_within, strip_verbatim_prefix};
 use rusqlite::{params, Connection};
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
@@ -67,7 +71,15 @@ impl Database {
                 in_use INTEGER NOT NULL DEFAULT 0,
                 in_use_reason TEXT,
                 safety TEXT NOT NULL DEFAULT 'slowRebuild',
-                artifacts_json TEXT NOT NULL DEFAULT '[]'
+                artifacts_json TEXT NOT NULL DEFAULT '[]',
+                marker_sig TEXT NOT NULL DEFAULT ''
+            );
+
+            CREATE TABLE IF NOT EXISTS project_settings (
+                path TEXT PRIMARY KEY,
+                never_clean INTEGER NOT NULL DEFAULT 0,
+                size_limit_enabled INTEGER,
+                size_limit_gb REAL
             );
 
             CREATE TABLE IF NOT EXISTS items (
@@ -89,7 +101,8 @@ impl Database {
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 started_at INTEGER NOT NULL,
                 freed_bytes INTEGER NOT NULL DEFAULT 0,
-                delete_mode TEXT NOT NULL DEFAULT 'permanent'
+                delete_mode TEXT NOT NULL DEFAULT 'permanent',
+                source TEXT NOT NULL DEFAULT 'manual'
             );
 
             CREATE TABLE IF NOT EXISTS cleanup_entries (
@@ -107,9 +120,17 @@ impl Database {
             );
             "#,
         )?;
-        // Lightweight migration for existing databases created before `has_target` was added.
+        // Lightweight migrations for existing databases.
         let _ = conn.execute(
             "ALTER TABLE projects ADD COLUMN has_target INTEGER NOT NULL DEFAULT 1",
+            [],
+        );
+        let _ = conn.execute(
+            "ALTER TABLE projects ADD COLUMN marker_sig TEXT NOT NULL DEFAULT ''",
+            [],
+        );
+        let _ = conn.execute(
+            "ALTER TABLE cleanups ADD COLUMN source TEXT NOT NULL DEFAULT 'manual'",
             [],
         );
         Ok(())
@@ -158,12 +179,22 @@ impl Database {
             .get_setting("auto_watch")?
             .map(|s| s == "true" || s == "1")
             .unwrap_or(true);
+        let start_with_windows = self
+            .get_setting("start_with_windows")?
+            .map(|s| s == "true" || s == "1")
+            .unwrap_or(false);
+        let auto_clean = self
+            .get_setting("auto_clean_config")?
+            .and_then(|json| serde_json::from_str::<AutoCleanConfig>(&json).ok())
+            .unwrap_or_default();
         Ok(AppSettings {
             theme,
             delete_mode,
             first_run_complete,
             close_to_tray,
             auto_watch,
+            start_with_windows,
+            auto_clean,
             cargo_home,
             rustup_home,
         })
@@ -245,8 +276,7 @@ impl Database {
             "INSERT OR IGNORE INTO exclusions (pattern) VALUES (?1)",
             params![pattern.trim()],
         )?;
-        let mut stmt =
-            conn.prepare("SELECT id, pattern FROM exclusions WHERE pattern = ?1")?;
+        let mut stmt = conn.prepare("SELECT id, pattern FROM exclusions WHERE pattern = ?1")?;
         let ex = stmt.query_row(params![pattern.trim()], |row| {
             Ok(Exclusion {
                 id: row.get(0)?,
@@ -262,7 +292,192 @@ impl Database {
         Ok(())
     }
 
-    // --- Projects & Items ---
+    // --- Per-project settings (keyed by normalized path so rescans never lose them) ---
+
+    pub fn list_project_settings(&self) -> Result<Vec<ProjectSettings>> {
+        let conn = self.conn.lock().expect("db mutex poisoned");
+        let mut stmt = conn.prepare(
+            "SELECT path, never_clean, size_limit_enabled, size_limit_gb FROM project_settings ORDER BY path",
+        )?;
+        let rows = stmt.query_map([], |row| {
+            Ok(ProjectSettings {
+                path: row.get(0)?,
+                never_clean: row.get::<_, i64>(1)? != 0,
+                size_limit_enabled: row.get::<_, Option<i64>>(2)?.map(|v| v != 0),
+                size_limit_gb: row.get(3)?,
+            })
+        })?;
+        let mut out = Vec::new();
+        for r in rows {
+            out.push(r?);
+        }
+        Ok(out)
+    }
+
+    pub fn upsert_project_settings(&self, settings: &ProjectSettings) -> Result<ProjectSettings> {
+        let key = normalize_project_key(Path::new(&settings.path));
+        let conn = self.conn.lock().expect("db mutex poisoned");
+        conn.execute(
+            r#"INSERT INTO project_settings (path, never_clean, size_limit_enabled, size_limit_gb)
+               VALUES (?1, ?2, ?3, ?4)
+               ON CONFLICT(path) DO UPDATE SET
+                 never_clean = excluded.never_clean,
+                 size_limit_enabled = excluded.size_limit_enabled,
+                 size_limit_gb = excluded.size_limit_gb"#,
+            params![
+                key,
+                settings.never_clean as i64,
+                settings.size_limit_enabled.map(|b| b as i64),
+                settings.size_limit_gb,
+            ],
+        )?;
+        Ok(ProjectSettings {
+            path: key,
+            never_clean: settings.never_clean,
+            size_limit_enabled: settings.size_limit_enabled,
+            size_limit_gb: settings.size_limit_gb,
+        })
+    }
+
+    // --- Projects & Items (stable ID upserts) ---
+
+    /// Returns saved project record + its `marker_sig` by target path, used for incremental scans.
+    pub fn get_cached_project_by_target(
+        &self,
+        target_path: &Path,
+    ) -> Result<Option<(ProjectRecord, String)>> {
+        let conn = self.conn.lock().expect("db mutex poisoned");
+        let target_str = strip_verbatim_prefix(target_path)
+            .to_string_lossy()
+            .to_string();
+        let mut stmt = conn.prepare(
+            r#"SELECT id, root_path, name, target_path, shared_projects_json,
+                      is_tauri, is_workspace, is_orphan, has_target, total_bytes,
+                      last_modified, last_seen, in_use, in_use_reason, safety, artifacts_json, marker_sig
+               FROM projects WHERE LOWER(target_path) = LOWER(?1)"#,
+        )?;
+        let mut rows = stmt.query(params![target_str])?;
+        let Some(row) = rows.next()? else {
+            return Ok(None);
+        };
+        let shared_json: String = row.get(4)?;
+        let artifacts_json: String = row.get(15)?;
+        let marker_sig: String = row.get(16)?;
+        let proj_id = row.get::<_, i64>(0)? as u64;
+        let mut proj = ProjectRecord {
+            id: proj_id,
+            root_path: PathBuf::from(row.get::<_, String>(1)?),
+            name: row.get(2)?,
+            target_path: PathBuf::from(row.get::<_, String>(3)?),
+            shared_projects: serde_json::from_str(&shared_json).unwrap_or_default(),
+            is_tauri: row.get::<_, i64>(5)? != 0,
+            is_workspace: row.get::<_, i64>(6)? != 0,
+            is_orphan: row.get::<_, i64>(7)? != 0,
+            has_target: row.get::<_, i64>(8)? != 0,
+            total_bytes: row.get::<_, i64>(9)? as u64,
+            last_modified: row.get::<_, i64>(10)? as u64,
+            last_seen: row.get::<_, i64>(11)? as u64,
+            in_use: row.get::<_, i64>(12)? != 0,
+            in_use_reason: row.get(13)?,
+            safety: Safety::from_db_str(&row.get::<_, String>(14)?),
+            items: Vec::new(),
+            artifacts: serde_json::from_str(&artifacts_json).unwrap_or_default(),
+        };
+
+        let mut item_stmt = conn.prepare(
+            r#"SELECT id, project_id, kind, path, bytes, modified, safety,
+                      in_use, in_use_reason, note, profile, target_triple
+               FROM items WHERE project_id = ?1 ORDER BY bytes DESC"#,
+        )?;
+        let item_rows = item_stmt.query_map(params![proj_id as i64], map_item_row)?;
+        for ir in item_rows {
+            proj.items.push(ir?);
+        }
+        Ok(Some((proj, marker_sig)))
+    }
+
+    /// Upserts a single project and its items in place, preserving existing project and item IDs.
+    pub fn upsert_single_project_with_sig(
+        &self,
+        proj: &mut ProjectRecord,
+        marker_sig: &str,
+    ) -> Result<()> {
+        let mut conn = self.conn.lock().expect("db mutex poisoned");
+        let tx = conn.transaction()?;
+        upsert_project_stable_tx(&tx, proj, marker_sig)?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Removes projects strictly under `root_path` whose `target_path` is NOT in `keep_targets`.
+    /// Only called after a scan of `root_path` completed without cancellation or error.
+    pub fn prune_projects_under_root_except(
+        &self,
+        root_path: &Path,
+        keep_targets: &[PathBuf],
+    ) -> Result<usize> {
+        let root_clean = strip_verbatim_prefix(root_path);
+        let keep_keys: HashSet<String> = keep_targets
+            .iter()
+            .map(|p| normalize_project_key(p))
+            .collect();
+
+        let conn = self.conn.lock().expect("db mutex poisoned");
+        let mut stmt = conn.prepare("SELECT id, root_path, target_path FROM projects")?;
+        let rows = stmt.query_map([], |row| {
+            Ok((
+                row.get::<_, i64>(0)?,
+                PathBuf::from(row.get::<_, String>(1)?),
+                PathBuf::from(row.get::<_, String>(2)?),
+            ))
+        })?;
+        let mut to_delete = Vec::new();
+        for r in rows {
+            let (id, proot, tpath) = r?;
+            if is_path_within(&proot, &root_clean, true) {
+                let tkey = normalize_project_key(&tpath);
+                if !keep_keys.contains(&tkey) {
+                    to_delete.push(id);
+                }
+            }
+        }
+        drop(stmt);
+
+        let count = to_delete.len();
+        for id in to_delete {
+            conn.execute("DELETE FROM projects WHERE id = ?1", params![id])?;
+        }
+        Ok(count)
+    }
+
+    /// Upserts global Cargo cache items in place (preserving item IDs) and removes stale
+    /// cache rows only when called after a completed (non-cancelled) cache scan.
+    pub fn upsert_cache_items_stable(&self, cache_items: &mut [Item]) -> Result<()> {
+        let mut conn = self.conn.lock().expect("db mutex poisoned");
+        let tx = conn.transaction()?;
+
+        let mut keep_paths: HashSet<String> = HashSet::new();
+        for item in cache_items.iter_mut() {
+            let path_str = item.path.to_string_lossy().to_string();
+            keep_paths.insert(normalize_project_key(&item.path));
+            upsert_item_stable_tx(&tx, None, item, &path_str)?;
+        }
+
+        // Remove cache rows that no longer exist on disk
+        let existing: Vec<(i64, String)> = {
+            let mut s = tx.prepare("SELECT id, path FROM items WHERE project_id IS NULL")?;
+            let r = s.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
+            r.filter_map(|x| x.ok()).collect()
+        };
+        for (id, p) in existing {
+            if !keep_paths.contains(&normalize_project_key(Path::new(&p))) {
+                tx.execute("DELETE FROM items WHERE id = ?1", params![id])?;
+            }
+        }
+
+        tx.commit()?;
+        Ok(())
+    }
 
     pub fn replace_scan_results(
         &self,
@@ -271,85 +486,37 @@ impl Database {
     ) -> Result<()> {
         let mut conn = self.conn.lock().expect("db mutex poisoned");
         let tx = conn.transaction()?;
-        tx.execute("DELETE FROM items", [])?;
-        tx.execute("DELETE FROM projects", [])?;
-
+        let mut keep_targets: HashSet<String> = HashSet::new();
         for proj in projects.iter_mut() {
-            let shared_json = serde_json::to_string(&proj.shared_projects)?;
-            let artifacts_json = serde_json::to_string(&proj.artifacts)?;
-            tx.execute(
-                r#"INSERT INTO projects (
-                    root_path, name, target_path, shared_projects_json,
-                    is_tauri, is_workspace, is_orphan, has_target, total_bytes,
-                    last_modified, last_seen, in_use, in_use_reason, safety, artifacts_json
-                ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)"#,
-                params![
-                    proj.root_path.to_string_lossy().to_string(),
-                    proj.name,
-                    proj.target_path.to_string_lossy().to_string(),
-                    shared_json,
-                    proj.is_tauri as i64,
-                    proj.is_workspace as i64,
-                    proj.is_orphan as i64,
-                    proj.has_target as i64,
-                    proj.total_bytes as i64,
-                    proj.last_modified as i64,
-                    proj.last_seen as i64,
-                    proj.in_use as i64,
-                    proj.in_use_reason,
-                    proj.safety.as_str(),
-                    artifacts_json,
-                ],
-            )?;
-            let proj_id = tx.last_insert_rowid() as u64;
-            proj.id = proj_id;
-
-            for item in proj.items.iter_mut() {
-                tx.execute(
-                    r#"INSERT OR REPLACE INTO items (
-                        project_id, kind, path, bytes, modified, safety,
-                        in_use, in_use_reason, note, profile, target_triple
-                    ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)"#,
-                    params![
-                        proj_id as i64,
-                        item.kind.as_str(),
-                        item.path.to_string_lossy().to_string(),
-                        item.bytes as i64,
-                        item.last_modified as i64,
-                        item.safety.as_str(),
-                        item.in_use as i64,
-                        item.in_use_reason,
-                        item.note,
-                        item.profile,
-                        item.target_triple,
-                    ],
-                )?;
-                item.id = tx.last_insert_rowid() as u64;
-                item.project_id = Some(proj_id);
+            keep_targets.insert(normalize_project_key(&proj.target_path));
+            upsert_project_stable_tx(&tx, proj, "")?;
+        }
+        let existing_projs: Vec<(i64, String)> = {
+            let mut s = tx.prepare("SELECT id, target_path FROM projects")?;
+            let r = s.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
+            r.filter_map(|x| x.ok()).collect()
+        };
+        for (id, tp) in existing_projs {
+            if !keep_targets.contains(&normalize_project_key(Path::new(&tp))) {
+                tx.execute("DELETE FROM projects WHERE id = ?1", params![id])?;
             }
         }
 
+        let mut keep_cache: HashSet<String> = HashSet::new();
         for item in cache_items.iter_mut() {
-            tx.execute(
-                r#"INSERT OR REPLACE INTO items (
-                    project_id, kind, path, bytes, modified, safety,
-                    in_use, in_use_reason, note, profile, target_triple
-                ) VALUES (NULL, ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)"#,
-                params![
-                    item.kind.as_str(),
-                    item.path.to_string_lossy().to_string(),
-                    item.bytes as i64,
-                    item.last_modified as i64,
-                    item.safety.as_str(),
-                    item.in_use as i64,
-                    item.in_use_reason,
-                    item.note,
-                    item.profile,
-                    item.target_triple,
-                ],
-            )?;
-            item.id = tx.last_insert_rowid() as u64;
-            item.project_id = None;
+            let path_str = item.path.to_string_lossy().to_string();
+            keep_cache.insert(normalize_project_key(&item.path));
+            upsert_item_stable_tx(&tx, None, item, &path_str)?;
+        }
+        let existing_cache: Vec<(i64, String)> = {
+            let mut s = tx.prepare("SELECT id, path FROM items WHERE project_id IS NULL")?;
+            let r = s.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
+            r.filter_map(|x| x.ok()).collect()
+        };
+        for (id, p) in existing_cache {
+            if !keep_cache.contains(&normalize_project_key(Path::new(&p))) {
+                tx.execute("DELETE FROM items WHERE id = ?1", params![id])?;
+            }
         }
 
         tx.commit()?;
@@ -357,45 +524,30 @@ impl Database {
     }
 
     /// Merges freshly scanned projects for a single root directory into the database
-    /// without removing or rescanning projects discovered under other scan roots.
+    /// using stable ID upserts without removing or rescanning projects under other scan roots.
     pub fn upsert_projects_for_root(
         &self,
         root_path: &Path,
         projects: &mut [ProjectRecord],
     ) -> Result<()> {
-        let root_prefix = {
-            let s = crate::safety::strip_verbatim_prefix(root_path)
-                .to_string_lossy()
-                .to_string();
-            let sep = std::path::MAIN_SEPARATOR_STR;
-            if s.ends_with(sep) { s } else { format!("{s}{sep}") }
-        };
-
-        let mut conn = self.conn.lock().expect("db mutex poisoned");
-        let tx = conn.transaction()?;
-
-        // Remove stale entries that belonged strictly to this root before reinserting fresh ones.
-        tx.execute(
-            "DELETE FROM projects WHERE LOWER(root_path) = LOWER(?1) OR LOWER(root_path) LIKE LOWER(?2) || '%'",
-            params![
-                crate::safety::strip_verbatim_prefix(root_path).to_string_lossy().to_string(),
-                root_prefix,
-            ],
-        )?;
-
-        for proj in projects.iter_mut() {
-            upsert_project_tx(&tx, proj)?;
+        let keep_targets: Vec<PathBuf> = projects.iter().map(|p| p.target_path.clone()).collect();
+        {
+            let mut conn = self.conn.lock().expect("db mutex poisoned");
+            let tx = conn.transaction()?;
+            for proj in projects.iter_mut() {
+                upsert_project_stable_tx(&tx, proj, "")?;
+            }
+            tx.commit()?;
         }
-
-        tx.commit()?;
+        let _ = self.prune_projects_under_root_except(root_path, &keep_targets)?;
         Ok(())
     }
 
-    /// Updates or inserts a single project record (used by the live folder watcher).
+    /// Updates or inserts a single project record in place (preserving IDs).
     pub fn upsert_single_project(&self, proj: &mut ProjectRecord) -> Result<()> {
         let mut conn = self.conn.lock().expect("db mutex poisoned");
         let tx = conn.transaction()?;
-        upsert_project_tx(&tx, proj)?;
+        upsert_project_stable_tx(&tx, proj, "")?;
         tx.commit()?;
         Ok(())
     }
@@ -514,7 +666,11 @@ impl Database {
                 "safety" => a.safety.cmp(&b.safety),
                 _ => a.total_bytes.cmp(&b.total_bytes),
             };
-            if desc { ord.reverse() } else { ord }
+            if desc {
+                ord.reverse()
+            } else {
+                ord
+            }
         });
 
         Ok(projects)
@@ -565,7 +721,9 @@ impl Database {
         // Get item path and project_id before deleting
         let mut stmt = conn.prepare("SELECT path, project_id FROM items WHERE id = ?1")?;
         let found: Option<(String, Option<i64>)> = stmt
-            .query_row(params![item_id as i64], |row| Ok((row.get(0)?, row.get(1)?)))
+            .query_row(params![item_id as i64], |row| {
+                Ok((row.get(0)?, row.get(1)?))
+            })
             .ok();
         drop(stmt);
 
@@ -620,11 +778,27 @@ impl Database {
         delete_mode: DeleteMode,
         entries: &[CleanEntryResult],
     ) -> Result<i64> {
+        self.record_cleanup_with_source(started_at, freed_bytes, delete_mode, "manual", entries)
+    }
+
+    pub fn record_cleanup_with_source(
+        &self,
+        started_at: u64,
+        freed_bytes: u64,
+        delete_mode: DeleteMode,
+        source: &str,
+        entries: &[CleanEntryResult],
+    ) -> Result<i64> {
         let mut conn = self.conn.lock().expect("db mutex poisoned");
         let tx = conn.transaction()?;
         tx.execute(
-            "INSERT INTO cleanups (started_at, freed_bytes, delete_mode) VALUES (?1, ?2, ?3)",
-            params![started_at as i64, freed_bytes as i64, delete_mode.as_str()],
+            "INSERT INTO cleanups (started_at, freed_bytes, delete_mode, source) VALUES (?1, ?2, ?3, ?4)",
+            params![
+                started_at as i64,
+                freed_bytes as i64,
+                delete_mode.as_str(),
+                source
+            ],
         )?;
         let cleanup_id = tx.last_insert_rowid();
         for entry in entries {
@@ -647,7 +821,7 @@ impl Database {
     pub fn list_cleanup_history(&self) -> Result<Vec<CleanupHistoryRecord>> {
         let conn = self.conn.lock().expect("db mutex poisoned");
         let mut stmt = conn.prepare(
-            "SELECT id, started_at, freed_bytes, delete_mode FROM cleanups ORDER BY started_at DESC, id DESC LIMIT 100",
+            "SELECT id, started_at, freed_bytes, delete_mode, source FROM cleanups ORDER BY started_at DESC, id DESC LIMIT 100",
         )?;
         let rows = stmt.query_map([], |row| {
             Ok((
@@ -655,11 +829,12 @@ impl Database {
                 row.get::<_, i64>(1)? as u64,
                 row.get::<_, i64>(2)? as u64,
                 DeleteMode::from_db_str(&row.get::<_, String>(3)?),
+                row.get::<_, String>(4)?,
             ))
         })?;
         let mut out = Vec::new();
         for r in rows {
-            let (id, started_at, freed_bytes, delete_mode) = r?;
+            let (id, started_at, freed_bytes, delete_mode, source) = r?;
             let mut estmt = conn.prepare(
                 "SELECT path, bytes, status, message FROM cleanup_entries WHERE cleanup_id = ?1 ORDER BY id",
             )?;
@@ -680,6 +855,7 @@ impl Database {
                 started_at,
                 freed_bytes,
                 delete_mode,
+                source,
                 entries,
             });
         }
@@ -687,52 +863,171 @@ impl Database {
     }
 }
 
-fn upsert_project_tx(tx: &rusqlite::Transaction<'_>, proj: &mut ProjectRecord) -> Result<()> {
-    let target_str = proj.target_path.to_string_lossy().to_string();
-    tx.execute(
-        "DELETE FROM projects WHERE target_path = ?1",
-        params![target_str],
-    )?;
-
+fn upsert_project_stable_tx(
+    tx: &rusqlite::Transaction<'_>,
+    proj: &mut ProjectRecord,
+    marker_sig: &str,
+) -> Result<()> {
+    let target_str = strip_verbatim_prefix(&proj.target_path)
+        .to_string_lossy()
+        .to_string();
     let shared_json = serde_json::to_string(&proj.shared_projects)?;
     let artifacts_json = serde_json::to_string(&proj.artifacts)?;
-    tx.execute(
-        r#"INSERT INTO projects (
-            root_path, name, target_path, shared_projects_json,
-            is_tauri, is_workspace, is_orphan, has_target, total_bytes,
-            last_modified, last_seen, in_use, in_use_reason, safety, artifacts_json
-        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)"#,
-        params![
-            proj.root_path.to_string_lossy().to_string(),
-            proj.name,
-            target_str,
-            shared_json,
-            proj.is_tauri as i64,
-            proj.is_workspace as i64,
-            proj.is_orphan as i64,
-            proj.has_target as i64,
-            proj.total_bytes as i64,
-            proj.last_modified as i64,
-            proj.last_seen as i64,
-            proj.in_use as i64,
-            proj.in_use_reason,
-            proj.safety.as_str(),
-            artifacts_json,
-        ],
-    )?;
-    let proj_id = tx.last_insert_rowid() as u64;
+
+    let existing_id: Option<i64> = tx
+        .query_row(
+            "SELECT id FROM projects WHERE LOWER(target_path) = LOWER(?1)",
+            params![target_str],
+            |row| row.get(0),
+        )
+        .ok();
+
+    let proj_id: u64 = if let Some(id) = existing_id {
+        tx.execute(
+            r#"UPDATE projects SET
+                root_path = ?1,
+                name = ?2,
+                shared_projects_json = ?3,
+                is_tauri = ?4,
+                is_workspace = ?5,
+                is_orphan = ?6,
+                has_target = ?7,
+                total_bytes = ?8,
+                last_modified = ?9,
+                last_seen = ?10,
+                in_use = ?11,
+                in_use_reason = ?12,
+                safety = ?13,
+                artifacts_json = ?14,
+                marker_sig = CASE WHEN ?15 != '' THEN ?15 ELSE marker_sig END
+               WHERE id = ?16"#,
+            params![
+                proj.root_path.to_string_lossy().to_string(),
+                proj.name,
+                shared_json,
+                proj.is_tauri as i64,
+                proj.is_workspace as i64,
+                proj.is_orphan as i64,
+                proj.has_target as i64,
+                proj.total_bytes as i64,
+                proj.last_modified as i64,
+                proj.last_seen as i64,
+                proj.in_use as i64,
+                proj.in_use_reason,
+                proj.safety.as_str(),
+                artifacts_json,
+                marker_sig,
+                id,
+            ],
+        )?;
+        id as u64
+    } else {
+        tx.execute(
+            r#"INSERT INTO projects (
+                root_path, name, target_path, shared_projects_json,
+                is_tauri, is_workspace, is_orphan, has_target, total_bytes,
+                last_modified, last_seen, in_use, in_use_reason, safety, artifacts_json, marker_sig
+            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)"#,
+            params![
+                proj.root_path.to_string_lossy().to_string(),
+                proj.name,
+                target_str,
+                shared_json,
+                proj.is_tauri as i64,
+                proj.is_workspace as i64,
+                proj.is_orphan as i64,
+                proj.has_target as i64,
+                proj.total_bytes as i64,
+                proj.last_modified as i64,
+                proj.last_seen as i64,
+                proj.in_use as i64,
+                proj.in_use_reason,
+                proj.safety.as_str(),
+                artifacts_json,
+                marker_sig,
+            ],
+        )?;
+        tx.last_insert_rowid() as u64
+    };
     proj.id = proj_id;
 
+    let mut keep_paths: HashSet<String> = HashSet::new();
     for item in proj.items.iter_mut() {
+        let path_str = item.path.to_string_lossy().to_string();
+        keep_paths.insert(normalize_project_key(&item.path));
+        upsert_item_stable_tx(tx, Some(proj_id as i64), item, &path_str)?;
+    }
+
+    // Delete only items under this project that disappeared from disk.
+    let existing_items: Vec<(i64, String)> = {
+        let mut s = tx.prepare("SELECT id, path FROM items WHERE project_id = ?1")?;
+        let r = s.query_map(params![proj_id as i64], |row| {
+            Ok((row.get(0)?, row.get(1)?))
+        })?;
+        r.filter_map(|x| x.ok()).collect()
+    };
+    for (id, p) in existing_items {
+        if !keep_paths.contains(&normalize_project_key(Path::new(&p))) {
+            tx.execute("DELETE FROM items WHERE id = ?1", params![id])?;
+        }
+    }
+
+    Ok(())
+}
+
+fn upsert_item_stable_tx(
+    tx: &rusqlite::Transaction<'_>,
+    project_id: Option<i64>,
+    item: &mut Item,
+    path_str: &str,
+) -> Result<()> {
+    let existing_id: Option<i64> = tx
+        .query_row(
+            "SELECT id FROM items WHERE LOWER(path) = LOWER(?1)",
+            params![path_str],
+            |row| row.get(0),
+        )
+        .ok();
+
+    let id = if let Some(eid) = existing_id {
         tx.execute(
-            r#"INSERT OR REPLACE INTO items (
+            r#"UPDATE items SET
+                project_id = ?1,
+                kind = ?2,
+                bytes = ?3,
+                modified = ?4,
+                safety = ?5,
+                in_use = ?6,
+                in_use_reason = ?7,
+                note = ?8,
+                profile = ?9,
+                target_triple = ?10
+               WHERE id = ?11"#,
+            params![
+                project_id,
+                item.kind.as_str(),
+                item.bytes as i64,
+                item.last_modified as i64,
+                item.safety.as_str(),
+                item.in_use as i64,
+                item.in_use_reason,
+                item.note,
+                item.profile,
+                item.target_triple,
+                eid,
+            ],
+        )?;
+        eid as u64
+    } else {
+        tx.execute(
+            r#"INSERT INTO items (
                 project_id, kind, path, bytes, modified, safety,
                 in_use, in_use_reason, note, profile, target_triple
             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)"#,
             params![
-                proj_id as i64,
+                project_id,
                 item.kind.as_str(),
-                item.path.to_string_lossy().to_string(),
+                path_str,
                 item.bytes as i64,
                 item.last_modified as i64,
                 item.safety.as_str(),
@@ -743,9 +1038,10 @@ fn upsert_project_tx(tx: &rusqlite::Transaction<'_>, proj: &mut ProjectRecord) -
                 item.target_triple,
             ],
         )?;
-        item.id = tx.last_insert_rowid() as u64;
-        item.project_id = Some(proj_id);
-    }
+        tx.last_insert_rowid() as u64
+    };
+    item.id = id;
+    item.project_id = project_id.map(|v| v as u64);
     Ok(())
 }
 

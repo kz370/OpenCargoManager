@@ -35,7 +35,9 @@ pub fn build_plan(
 ) -> Result<StoredPlan> {
     let items = db.get_items_by_ids(item_ids)?;
     if items.is_empty() {
-        return Err(CoreError::ItemNotFound(item_ids.first().copied().unwrap_or(0)));
+        return Err(CoreError::ItemNotFound(
+            item_ids.first().copied().unwrap_or(0),
+        ));
     }
 
     let monitor = ProcessMonitor::new();
@@ -78,7 +80,13 @@ pub fn build_plan(
 
     for item in &mut plan_items {
         let proj = item.project_id.and_then(|pid| proj_map.get(&pid));
-        let proj_root = proj.and_then(|p| if p.is_orphan { None } else { Some(p.root_path.clone()) });
+        let proj_root = proj.and_then(|p| {
+            if p.is_orphan {
+                None
+            } else {
+                Some(p.root_path.clone())
+            }
+        });
         let target_dir = proj
             .map(|p| p.target_path.clone())
             .unwrap_or_else(|| cargo_home.to_path_buf());
@@ -181,6 +189,21 @@ pub fn run_plan<F>(
     stored: &StoredPlan,
     scan_roots: &[PathBuf],
     cargo_home: &Path,
+    on_item: F,
+) -> Result<CleanupSummary>
+where
+    F: FnMut(&CleanEntryResult),
+{
+    run_plan_with_source(db, stored, scan_roots, cargo_home, "manual", on_item)
+}
+
+/// Same as `run_plan`, tagging cleanup history with `source` (`"manual"` or `"automatic"`).
+pub fn run_plan_with_source<F>(
+    db: &Database,
+    stored: &StoredPlan,
+    scan_roots: &[PathBuf],
+    cargo_home: &Path,
+    source: &str,
     mut on_item: F,
 ) -> Result<CleanupSummary>
 where
@@ -241,7 +264,10 @@ where
         let busy_reason = if item.kind.is_cache_kind() {
             cache_busy.clone()
         } else {
-            let proj_root = stored.project_roots.get(&item.id).and_then(|x| x.as_deref());
+            let proj_root = stored
+                .project_roots
+                .get(&item.id)
+                .and_then(|x| x.as_deref());
             let target_dir = stored
                 .target_dirs
                 .get(&item.id)
@@ -267,18 +293,21 @@ where
         // Perform deletion using configured mode
         let delete_res = match stored.plan.delete_mode {
             DeleteMode::Permanent => remove_dir_safe(&real),
-            DeleteMode::RecycleBin => trash::delete(&real)
-                .map_err(|e| std::io::Error::other(e.to_string())),
+            DeleteMode::RecycleBin => {
+                trash::delete(&real).map_err(|e| std::io::Error::other(e.to_string()))
+            }
         };
 
         match delete_res {
             Ok(()) => {
-                freed_bytes = freed_bytes.saturating_add(item.bytes);
+                // Moving items to the Recycle Bin frees 0 bytes until the user empties it.
+                freed_bytes = freed_bytes
+                    .saturating_add(reported_freed_bytes(stored.plan.delete_mode, item.bytes));
                 deleted_count += 1;
                 let _ = db.delete_item_record(item.id);
                 let mode_label = match stored.plan.delete_mode {
                     DeleteMode::Permanent => "Permanently deleted",
-                    DeleteMode::RecycleBin => "Moved to Recycle Bin",
+                    DeleteMode::RecycleBin => "Moved to Recycle Bin (not yet freed)",
                 };
                 let entry = CleanEntryResult {
                     item_id: item.id,
@@ -305,13 +334,20 @@ where
         }
     }
 
-    let cleanup_id = db.record_cleanup(started_at, freed_bytes, stored.plan.delete_mode, &entries)?;
+    let cleanup_id = db.record_cleanup_with_source(
+        started_at,
+        freed_bytes,
+        stored.plan.delete_mode,
+        source,
+        &entries,
+    )?;
 
     Ok(CleanupSummary {
         cleanup_id,
         started_at,
         freed_bytes,
         delete_mode: stored.plan.delete_mode,
+        source: source.to_string(),
         deleted_count,
         skipped_count,
         failed_count,
@@ -430,6 +466,15 @@ fn unique_dest_path(dest_dir: &Path, filename: &str) -> PathBuf {
         }
     }
     candidate
+}
+
+/// Returns the bytes actually freed on disk for a removed item.
+/// Recycle Bin moves free 0 bytes until the bin is emptied.
+pub fn reported_freed_bytes(mode: DeleteMode, item_bytes: u64) -> u64 {
+    match mode {
+        DeleteMode::Permanent => item_bytes,
+        DeleteMode::RecycleBin => 0,
+    }
 }
 
 fn now_secs() -> u64 {

@@ -44,7 +44,11 @@
         </h2>
         <p class="dialog-sub muted">
           {#if summary}
-            Freed {formatBytes(summary.freedBytes)} ({summary.deletedCount} deleted, {summary.skippedCount} skipped, {summary.failedCount} failed).
+            {#if summary.deleteMode === 'recycleBin'}
+              Moved {summary.deletedCount} item(s) to Recycle Bin — space is freed once you empty it ({summary.skippedCount} skipped, {summary.failedCount} failed).
+            {:else}
+              Freed {formatBytes(summary.freedBytes)} ({summary.deletedCount} deleted, {summary.skippedCount} skipped, {summary.failedCount} failed).
+            {/if}
           {:else}
             {#if isPermanent}
               Permanent deletion frees disk space immediately and cannot be undone.

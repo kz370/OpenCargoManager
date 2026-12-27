@@ -1,0 +1,25 @@
+# OpenCargoManager — Module Relationships
+
+crates/core/src/engine.rs -> discovery.rs, sizing.rs, cache.rs, toolchains.rs, rules.rs, db.rs, cleaner.rs, safety.rs, model.rs, error.rs
+crates/core/src/cleaner.rs -> db.rs, safety.rs, sizing.rs, model.rs, error.rs
+crates/core/src/discovery.rs -> cache.rs, safety.rs, sizing.rs, model.rs, error.rs
+crates/core/src/rules.rs -> safety.rs, sizing.rs, model.rs
+crates/core/src/db.rs -> rules.rs, safety.rs, sizing.rs, model.rs, error.rs
+crates/core/src/cache.rs -> safety.rs, sizing.rs, model.rs, error.rs
+crates/core/src/sizing.rs -> safety.rs, model.rs, error.rs
+crates/core/src/toolchains.rs -> sizing.rs, model.rs
+crates/cli/src/main.rs -> ocm-core::Engine
+app/src-tauri/src/lib.rs -> ocm-core::Engine, ocm-core::engine::resolve_project_root_from_event, notify, tauri::tray, tauri-plugin-dialog
+app/src/App.svelte -> lib/api.ts, lib/types.ts, lib/format.ts, all views & dialogs
+app/src/lib/api.ts -> @tauri-apps/api/core, @tauri-apps/api/event, @tauri-apps/plugin-dialog
+app/src/lib/components/RulesView.svelte -> lib/api.ts, Icon.svelte, Toggle.svelte
+app/src/lib/components/DetailPanel.svelte -> SafetyBadge.svelte, Icon.svelte, Toggle.svelte
+app/src/lib/components/ProjectsView.svelte -> SafetyBadge.svelte, Toggle.svelte
+app/src/lib/components/CacheView.svelte -> SafetyBadge.svelte, Toggle.svelte
+app/src/lib/components/SettingsView.svelte -> lib/api.ts, Icon.svelte, Toggle.svelte
+app/src/lib/components/TitleBar.svelte -> @tauri-apps/api/window
+app/src/lib/components/OverviewView.svelte -> DiskStrip.svelte, SafetyBadge.svelte, Icon.svelte
+app/src/lib/components/PreviewDialog.svelte -> SafetyBadge.svelte, Icon.svelte
+app/src/lib/components/RescueDialog.svelte -> lib/api.ts, Icon.svelte
+scripts/build-installer.bat -> app/package.json, open-cargo-manager, ocm-cli, installer/open-cargo-manager.iss
+scripts/upload-release.bat -> release/<version>/*, gh CLI
