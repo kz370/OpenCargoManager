@@ -111,34 +111,6 @@ themeBtn?.addEventListener('click', () => {
   applyTheme(next);
 });
 
-// "My projects" dropdown in nav
-const projectsBtn = document.getElementById('projects-btn');
-const projectsMenu = document.getElementById('projects-menu');
-
-function closeProjectsMenu() {
-  if (!projectsBtn || !projectsMenu) return;
-  projectsBtn.setAttribute('aria-expanded', 'false');
-  projectsMenu.hidden = true;
-}
-
-projectsBtn?.addEventListener('click', (e) => {
-  e.stopPropagation();
-  if (!projectsMenu) return;
-  const open = projectsBtn.getAttribute('aria-expanded') === 'true';
-  projectsBtn.setAttribute('aria-expanded', String(!open));
-  projectsMenu.hidden = open;
-});
-
-document.addEventListener('click', (e) => {
-  if (projectsMenu && !projectsMenu.hidden && !e.target.closest('#nav-projects')) {
-    closeProjectsMenu();
-  }
-});
-
-document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape') closeProjectsMenu();
-});
-
 // Interactive toggle preview in hero
 const rows = document.querySelectorAll('#mock-list .mock-row:not(.locked)');
 const summaryEl = document.getElementById('selected-summary');
