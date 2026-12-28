@@ -303,18 +303,15 @@ code {
 .nav-gh {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
+  justify-content: center;
+  width: 36px;
   height: 36px;
-  padding: 0 10px;
+  padding: 0;
   border: 0;
   border-radius: 7px;
   background: transparent;
   color: var(--text);
-  font-size: 14px;
-  font-weight: 500;
-  line-height: 1.4;
   text-decoration: none;
-  white-space: nowrap;
   transition: color 140ms ease, background-color 140ms ease;
 }
 
@@ -325,8 +322,8 @@ code {
 }
 
 .nav-gh svg {
-  width: 16px;
-  height: 16px;
+  width: 20px;
+  height: 20px;
   flex: none;
 }
 
